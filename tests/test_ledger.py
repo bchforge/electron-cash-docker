@@ -24,6 +24,10 @@ def run(arguments):
 def main():
     normal = electron_cash_image()
     hardware = os.environ.get("ECD_HW_IMAGE", f"electron-cash:{ENV_DEFAULTS['EC_VERSION']}-hw")
+    expected_product = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    for image in (normal, hardware):
+        result = run(["docker", "run", "--pull=never", "--rm", "--network", "none", "--entrypoint", "cat", image, "/etc/electroncash-docker/VERSION"])
+        assert result.returncode == 0 and result.stdout.strip() == expected_product, result.stderr
     ordinary = run(["docker", "run", "--rm", "--pull=never", "--network", "none",
                     "--user", "10001:10001", "--entrypoint", PYTHON, normal,
                     "-c", "import hid"])

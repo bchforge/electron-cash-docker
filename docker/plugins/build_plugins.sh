@@ -86,13 +86,31 @@ while IFS=$'\t' read -r package_name version source artifact archive_root expect
     if [ "${VERIFY_ONLY}" = "false" ]; then
         work_dir=$(mktemp -d)
         archive_path="${work_dir}/source.tar.gz"
-        curl --fail --silent --show-error --location --retry 3 --proto '=https' \
-            --tlsv1.2 "${artifact}" --output "${archive_path}"
+        cache_path=
+        if [ -n "${PLUGIN_DOWNLOAD_CACHE:-}" ]; then
+            cache_path="${PLUGIN_DOWNLOAD_CACHE}/${expected_archive_hash}.tar.gz"
+        fi
+        if [ -n "${cache_path}" ] && { [ -e "${cache_path}" ] || [ -L "${cache_path}" ]; }; then
+            if [ ! -f "${cache_path}" ] || [ -L "${cache_path}" ]; then
+                echo "[!] Invalid cached source for ${package_name}-${version}"
+                rm -rf "${work_dir}"
+                FAILED=true
+                continue
+            fi
+            cp -- "${cache_path}" "${archive_path}"
+        else
+            curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+                --tlsv1.2 "${artifact}" --output "${archive_path}"
+        fi
         if ! echo "${expected_archive_hash}  ${archive_path}" | sha256sum --check --status; then
             echo "[!] SOURCE HASH MISMATCH for ${package_name}-${version}"
             rm -rf "${work_dir}"
             FAILED=true
             continue
+        fi
+        if [ -n "${cache_path}" ] && [ ! -e "${cache_path}" ]; then
+            mkdir -p -- "${PLUGIN_DOWNLOAD_CACHE}"
+            cp -- "${archive_path}" "${cache_path}"
         fi
 
         tar --extract --gzip --file "${archive_path}" --directory "${work_dir}"

@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -51,6 +52,44 @@ def write_preflight(report_dir: Path, *, baseline: dict, confirmation: dict) -> 
         "report": str(baseline_path), "sha256": baseline_sha,
         "confirmation_report": str(confirmation_path), "confirmation_sha256": confirmation_sha,
         "status": "PASS"}}
+
+
+def fake_acceptance_docker_info(command, **_kwargs):
+    if command != ["docker", "info", "--format", "{{.DockerRootDir}}"]:
+        raise AssertionError(f"unexpected Docker command in acceptance fixture: {command}")
+    return subprocess.CompletedProcess(command, 0, "/fixture/docker-root\n", "")
+
+
+def test_incomplete_builder_never_bootstraps() -> None:
+    with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {"XDG_STATE_HOME": temporary}, clear=True):
+        path = ci.task_builder_record_path()
+        path.parent.mkdir(parents=True, mode=0o700)
+        record = {"schema_version": 1, "owner": "electron-cash-docker-v0.4-task",
+                  "repository_root": str(ci.ROOT), "builder": "ecd-v04-task-acceptance-fixture",
+                  "driver_image": ci.TASK_BUILDKIT_IMAGE, "state": "creating", "resources": {}}
+        path.write_text(json.dumps(record)); path.chmod(0o600)
+        for listing in ("", record["builder"] + "\n"):
+            result = subprocess.CompletedProcess([], 0, listing, "")
+            with patch.object(ci, "checked", return_value=result) as checked, \
+                 patch.object(ci, "run", side_effect=AssertionError("unexpected bootstrap")):
+                try:
+                    ci.ensure_task_buildx_builder(report_dir=Path(temporary), manifest=None, log_path=None)
+                except ci.ValidationError:
+                    pass
+                else:
+                    raise AssertionError("incomplete or absent builder was accepted")
+                assert checked.call_count == 1
+        record.update(state="ready", resources={"container_id": "previous"})
+        path.write_text(json.dumps(record))
+        with patch.object(ci, "checked", return_value=subprocess.CompletedProcess([], 0, "", "")) as checked, \
+             patch.object(ci, "run", side_effect=AssertionError("unexpected bootstrap")):
+            try:
+                ci.ensure_task_buildx_builder(report_dir=Path(temporary), manifest=None, log_path=None)
+            except ci.ValidationError:
+                pass
+            else:
+                raise AssertionError("missing previously claimed builder was recreated")
+            assert checked.call_count == 1
 
 
 def test_buildx_snapshot_context_and_unavailable_backend() -> None:
@@ -213,6 +252,7 @@ def test_docker_endpoint_guard_allows_local_and_fails_closed() -> None:
 
 
 def main() -> None:
+    test_incomplete_builder_never_bootstraps()
     test_buildx_snapshot_context_and_unavailable_backend()
     test_root_filesystem_capacity_portability()
     test_linux_x11_acceptance_stays_in_linux_profile()
@@ -222,6 +262,11 @@ def main() -> None:
     driver_details = ci._buildx_protection_metadata(
         "Name: ecd-v04-task-acceptance-test\nDriver:          docker-container\nNodes:\n")
     assert driver_details["driver"] == "docker-container"
+    compact = ci._buildx_protection_metadata("Name: default\nDriver: docker\nNodes:\n Name: node\n Endpoint: unix:///socket\n")
+    padded = ci._buildx_protection_metadata("Name:   default\nDriver:        docker\nNodes:\n Name: node\n Endpoint: unix:///socket\n")
+    assert compact["configuration"] == padded["configuration"]
+    changed = ci._buildx_protection_metadata("Name: default\nDriver: docker\nNodes:\n Name: node\n Endpoint: unix:///other\n")
+    assert compact["configuration"] != changed["configuration"]
 
     with tempfile.TemporaryDirectory(prefix="ecd-ci-protection-") as temporary:
         report_dir = Path(temporary)
@@ -253,6 +298,11 @@ def main() -> None:
         telemetry_manifest["report_dir"] = str(telemetry_run_dir)
         with patch.object(ci, "assert_safe_docker_endpoint"), \
              patch.object(ci, "load_vulnerability_exceptions", return_value=[]), \
+             patch.object(ci, "checked", side_effect=fake_acceptance_docker_info) as docker_info, \
+             patch.object(ci, "run", side_effect=AssertionError("unexpected subprocess in acceptance fixture")), \
+             patch.object(ci, "configure_disk_storage_paths") as configure_disk, \
+             patch.object(ci, "disk_checkpoint", return_value=60 * 1024**3), \
+             patch.object(ci, "require_disk_floor", return_value=60 * 1024**3), \
              patch.object(ci, "capture_docker_protection_state", return_value=telemetry_only), \
              patch.object(ci, "task_builder_record_path", return_value=telemetry_run_dir / "missing-builder-record.json"), \
              patch.object(ci, "persist_manifest"), \
@@ -264,6 +314,8 @@ def main() -> None:
             else:
                 raise AssertionError("size-only foreign telemetry drift prevented the allowed acceptance path")
         setup.assert_called_once()
+        docker_info.assert_called_once()
+        configure_disk.assert_called_once_with("/fixture/docker-root")
         assert telemetry_manifest["docker_protection_telemetry_before_acceptance"]
 
         changed = protected_state(image_id="sha256:foreign-new", container_status="exited")
@@ -276,6 +328,11 @@ def main() -> None:
         drift_manifest = write_preflight(drift_dir, baseline=baseline, confirmation=baseline)
         with patch.object(ci, "assert_safe_docker_endpoint"), \
              patch.object(ci, "load_vulnerability_exceptions", return_value=[]), \
+             patch.object(ci, "checked", side_effect=fake_acceptance_docker_info) as docker_info, \
+             patch.object(ci, "run", side_effect=AssertionError("unexpected subprocess in acceptance fixture")), \
+             patch.object(ci, "configure_disk_storage_paths") as configure_disk, \
+             patch.object(ci, "disk_checkpoint", return_value=60 * 1024**3), \
+             patch.object(ci, "require_disk_floor", return_value=60 * 1024**3), \
              patch.object(ci, "capture_docker_protection_state", return_value=changed), \
              patch.object(ci, "ensure_task_buildx_builder") as create_builder:
             try:
@@ -285,6 +342,8 @@ def main() -> None:
             else:
                 raise AssertionError("Docker drift between gate preflight and acceptance was accepted")
         create_builder.assert_not_called()
+        docker_info.assert_called_once()
+        configure_disk.assert_called_once_with("/fixture/docker-root")
         drift = drift_manifest["foreign_state_drift_before_acceptance"]
         assert any("image identity changed" in failure for failure in drift["failures"])
         assert any("container identity changed" in failure for failure in drift["failures"])

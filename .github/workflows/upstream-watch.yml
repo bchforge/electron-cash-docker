@@ -1,0 +1,28 @@
+name: Upstream review
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: upstream-review
+  cancel-in-progress: false
+jobs:
+  watch:
+    if: github.repository == 'bchforge/electron-cash-docker' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Review upstream versions and exceptions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/sync_upstream_issues.py
+      - name: Report monitoring failure
+        if: failure()
+        run: echo 'Upstream review failed. Check this run and repository issue permissions; review official sources before updates.' >> "$GITHUB_STEP_SUMMARY"

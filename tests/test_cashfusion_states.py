@@ -827,7 +827,21 @@ def test_mainnet_rejects_test_password():
     assert "require NETWORK=chipnet" in output, output
 
 
+def test_protobuf_message_compatibility():
+    code = """
+from electroncash import paymentrequest_pb2 as payments
+from electroncash_plugins.fusion import fusion_pb2 as fusion
+request = payments.PaymentRequest(serialized_payment_details=b'synthetic')
+assert payments.PaymentRequest.FromString(request.SerializeToString()) == request
+component = fusion.Component(salt_commitment=b'synthetic')
+assert fusion.Component.FromString(component.SerializeToString()) == component
+"""
+    result = run(["docker", "run", "--pull=never", "--rm", "--network", "none", "--entrypoint", PYTHON, IMAGE, "-c", code])
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def main():
+    test_protobuf_message_compatibility()
     test_public_defaults()
     test_removed_cashfusion_environment_is_absent_from_public_surfaces()
     test_invalid_values()

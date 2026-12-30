@@ -123,6 +123,9 @@ def test_http_session() -> None:
         assert PASSWORD not in cookie_header
         cookie_value = cookie["ecd_session"].value
 
+        assert request(port, 'POST', '/auth/activity', cookie=f'ecd_session={cookie_value}', origin='https://evil.example')[0] == 403
+        assert request(port, 'POST', '/auth/activity', cookie=f'ecd_session={cookie_value}')[0] == 204
+        assert request(port, 'POST', '/auth/activity', origin='http://localhost')[0] == 401
         status, _, _ = request(port, "GET", "/auth/check", cookie=f"ecd_session={cookie_value}")
         assert status == 204
         status, headers, body = request(port, "GET", "/", cookie=f"ecd_session={cookie_value}")
@@ -245,11 +248,40 @@ def test_durable_store() -> None:
         for file in Path(directory).iterdir():
             assert temporary.encode() not in file.read_bytes() and remembered.encode() not in file.read_bytes()
             assert file.stat().st_mode & 0o777 == 0o600
+        # Probes are read-only; only explicit activity renews, never beyond 24h.
+        now[0] += ttl - 1
+        assert reopened.valid(temporary) and reopened.activity(temporary)
+        now[0] += ttl - 1
+        assert reopened.valid(temporary) and reopened.activity(temporary)
+        assert reopened.activity(remembered)
+        with sqlite3.connect(path) as db:
+            assert db.execute('SELECT expires FROM sessions WHERE verifier=?', (reopened._token_verifier(remembered),)).fetchone()[0] == 1000 + long_ttl
+        for _ in range(50):
+            now[0] += ttl - 1
+            if now[0] >= 1000 + server_module.SESSION_ABSOLUTE_TTL:
+                break
+            assert reopened.activity(temporary)
+        assert server_module.SESSION_ABSOLUTE_TTL == 24 * 3600
+        now[0] = 1000 + 24 * 3600
+        assert not reopened.valid(temporary) and not reopened.activity(temporary)
+        # An idle session cannot be revived, even immediately at its deadline.
+        idle, _ = reopened.create(False)
+        now[0] += ttl
+        assert not reopened.activity(idle)
+        now[0] = 1000
+        temporary, _ = reopened.create(False)
         now[0] += ttl
         assert not reopened.valid(temporary) and reopened.valid(remembered)
         assert not Store(PASSWORD, path, clock=clock).valid(temporary)
+        assert reopened.valid(remembered)
         reopened.revoke(remembered)
         assert not Store(PASSWORD, path, clock=clock).valid(remembered)
+        now[0] = 1000
+        expiring_remembered, _ = reopened.create(True)
+        now[0] = 1000 + 30 * 24 * 3600 - 1
+        assert reopened.valid(expiring_remembered) and reopened.activity(expiring_remembered)
+        now[0] += 1
+        assert not reopened.valid(expiring_remembered) and not reopened.activity(expiring_remembered)
         survivor, _ = reopened.create(True)
         changed = Store('different-test-password', path, clock=clock)
         assert not changed.valid(survivor) and not reopened.authenticate(PASSWORD)

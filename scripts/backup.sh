@@ -58,7 +58,7 @@ while IFS= read -r line; do
 done <<EOF
 $COMPOSE_ENV
 EOF
-EC_VERSION=${EC_VERSION:-4.4.6}
+EC_VERSION=${EC_VERSION:-4.4.7}
 ECD_WALLET_VOLUME=${ECD_WALLET_VOLUME:-bchforge-electron-cash-data}
 IMAGE=${IMAGE:-electron-cash:$EC_VERSION}
 

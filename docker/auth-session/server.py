@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import re
+
 import hashlib
 import html
 import base64
@@ -27,6 +29,7 @@ from login_catalog import CATALOGS, metadata
 
 COOKIE_NAME = "ecd_session"
 SESSION_TTL = 30 * 60
+SESSION_ABSOLUTE_TTL = 24 * 60 * 60
 REMEMBER_TTL = 30 * 24 * 60 * 60
 PBKDF2_ROUNDS = 200_000
 MAX_BODY = 8 * 1024
@@ -37,11 +40,12 @@ VERSION_PATHS = (Path("/etc/electroncash-docker/VERSION"), Path(__file__).resolv
 def _product_version() -> str:
     for path in VERSION_PATHS:
         try:
-            version = path.read_text(encoding="utf-8").strip()
+            version = path.read_text(encoding="utf-8").removesuffix("\n")
         except OSError:
             continue
-        if version:
-            return version
+        if not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?", version):
+            raise RuntimeError("Invalid Electron Cash Docker VERSION")
+        return version
     raise RuntimeError("Electron Cash Docker VERSION file is missing")
 
 
@@ -195,6 +199,24 @@ class SessionStore:
 
     def valid(self, token: str | None) -> bool:
         return self.state(token) is not None
+
+    def activity(self, token: str | None) -> bool:
+        """Renew only an unexpired temporary session; remembered deadlines stay fixed."""
+        if not token or len(token) > 256:
+            return False
+        now = self.clock()
+        with self._connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT s.created,s.remember FROM sessions s JOIN credential c ON c.id=1 AND c.generation=s.generation WHERE s.verifier=? AND s.expires>? AND c.generation=?',
+                             (self._token_verifier(token), now, self._generation)).fetchone()
+            if row is None:
+                return False
+            if not row[1]:
+                deadline = min(now + SESSION_TTL, row[0] + SESSION_ABSOLUTE_TTL)
+                if deadline <= now:
+                    return False
+                db.execute('UPDATE sessions SET expires=? WHERE verifier=?', (deadline, self._token_verifier(token)))
+            return True
 
     def revoke(self, token: str | None) -> None:
         if token:
@@ -382,6 +404,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         request_path = urlsplit(self.path).path
         if request_path == "/auth/login":
             self._login()
+            return
+        if request_path == "/auth/activity":
+            if not self._same_origin() or not self.headers.get("Origin"):
+                self._text(HTTPStatus.FORBIDDEN, 'FORBIDDEN')
+            elif self._auth_server().sessions.activity(self._token()):
+                self._send(HTTPStatus.NO_CONTENT)
+            else:
+                self._text(HTTPStatus.UNAUTHORIZED, 'REQUIRED')
             return
         if request_path == "/auth/logout":
             self._logout()

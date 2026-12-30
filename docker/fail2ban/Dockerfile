@@ -1,12 +1,14 @@
-FROM ubuntu:24.04@sha256:4fbb8e6a8395de5a7550b33509421a2bafbc0aab6c06ba2cef9ebffbc7092d90
+FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        fail2ban=1.0.2-3ubuntu0.1 \
-        iptables=1.8.10-3ubuntu2 \
-        python3=3.12.3-0ubuntu2.1 \
-        ca-certificates=20260601~24.04.1 \
+RUN apt-get update --error-on=any && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
+        login \
+        passwd \
+        fail2ban \
+        iptables \
+        python3 \
+        ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 COPY entrypoint.sh /entrypoint.sh

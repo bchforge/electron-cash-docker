@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-IMAGE = os.environ.get("ELECTRON_CASH_IMAGE", "electron-cash:4.4.6")
+IMAGE = os.environ.get("ELECTRON_CASH_IMAGE", "electron-cash:4.4.7")
 PYTHON = "/opt/electroncash-venv/bin/python"
 
 
@@ -143,7 +143,7 @@ assert storage.get("cashfusion_selector") == ["count", 20]
 assert storage.get("cashfusion_queued_autofuse") == 2
 assert storage.get("cashfusion_autofuse_only_when_all_confirmed") is False
 
-# Exercise the real 4.4.6 Wallet Settings dialog so a missing-key profile is
+# Exercise the real 4.4.7 Wallet Settings dialog so a missing-key profile is
 # verified at the same GUI boundary as the reported failure.
 import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

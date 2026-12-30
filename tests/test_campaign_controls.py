@@ -31,7 +31,7 @@ def main():
     if report:
         directory=Path(report)/'campaign-controls';directory.mkdir(parents=True,exist_ok=True)
         (directory/'cashfusion-boundaries.json').write_text(json.dumps({'status':'PASS','image':electron_cash_image(),
-            'native_runtime':'Electron Cash 4.4.6 patched consumers; real unsigned transaction and genuine Schnorr signing block',
+            'native_runtime':'Electron Cash 4.4.7 patched consumers; real unsigned transaction and genuine Schnorr signing block',
             'enforcement_mocked':False,'public_funded_round_claimed':False,'stdout':result.stdout},indent=2)+'\n')
 
 

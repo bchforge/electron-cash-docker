@@ -591,7 +591,7 @@ else:
                 self.dialog('Enter Password');self.key('Escape');self.active()
                 assert self.identity(name)==identity
                 return {'target':name,'outcome':'invalid-password-cancelled','identity_unchanged':True,'interaction':self.interact(name)}
-        completion=self.dialog('Error')  # native 4.4.6 uses show_error for successful removal
+        completion=self.dialog('Error')  # native 4.4.7 uses show_error for successful removal
         assert self.identity(name)=={'exists':False},('native deletion did not remove selected wallet',name)
         self.active(1);self.shot('delete-completion')
         self.key('Enter')

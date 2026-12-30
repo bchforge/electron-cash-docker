@@ -1,10 +1,12 @@
-FROM ubuntu:24.04@sha256:4fbb8e6a8395de5a7550b33509421a2bafbc0aab6c06ba2cef9ebffbc7092d90
+FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates=20260601~24.04.1 \
-        python3=3.12.3-0ubuntu2.1 \
+RUN apt-get update --error-on=any && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
+        login \
+        passwd \
+        ca-certificates \
+        python3 \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --gid 10001 authsession && \

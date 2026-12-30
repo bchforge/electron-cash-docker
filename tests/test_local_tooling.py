@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts.dependency_review import compare  # noqa: E402
+from scripts.dependency_review import compare, integrity_failures, parse_dockerfile  # noqa: E402
 from scripts.dependencies import version_key  # noqa: E402
 import scripts.sast as sast  # noqa: E402
 from scripts.sast import sarif_document  # noqa: E402
@@ -24,6 +24,26 @@ def test_integrity_loss_is_visible_to_review() -> None:
     )
     assert result["changed"][0]["before"]["immutable"] is True
     assert result["changed"][0]["after"]["immutable"] is False
+
+
+def test_mutable_lts_exception_is_narrow() -> None:
+    original = {"key": "container-base:Dockerfile:0", "value": "ubuntu:24.04@sha256:abc",
+                "immutable": True, "source": "Dockerfile:1", "kind": "container"}
+    for value, allowed in (("ubuntu:24.04", True), ("ubuntu:latest", False),
+                           ("ubuntu:26.04", False), ("debian:12", False), ("ubuntu", False)):
+        candidate = dict(original, value=value, immutable=False)
+        failures = integrity_failures([candidate], compare([original], [candidate]))
+        assert bool(failures) != allowed
+    original_hash = {"key": "pin:ARCHIVE_SHA256", "value": "a" * 64,
+                     "immutable": True, "source": "env", "kind": "pin"}
+    assert integrity_failures([], compare([original_hash], []))
+    altered_hash = dict(original_hash, value="bad", immutable=False)
+    assert integrity_failures([altered_hash], compare([original_hash], [altered_hash]))
+    parsed = []
+    parse_dockerfile('ARG BASE=ubuntu:latest\nFROM ${BASE} AS builder\nFROM builder\n', 'Dockerfile', parsed)
+    bases = [item for item in parsed if item['kind'] == 'container']
+    assert len(bases) == 1 and bases[0]['value'] == 'ubuntu:latest'
+    assert integrity_failures(bases, compare([], bases))
 
 
 def test_update_versions_are_ordered_without_mutation() -> None:
@@ -89,6 +109,7 @@ def test_sast_incomplete_tool_directory_is_retained() -> None:
 
 def main() -> None:
     test_integrity_loss_is_visible_to_review()
+    test_mutable_lts_exception_is_narrow()
     test_update_versions_are_ordered_without_mutation()
     test_sast_report_converts_to_machine_readable_sarif()
     test_sast_bootstrap_failure_cannot_pass()

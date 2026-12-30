@@ -42,8 +42,8 @@ def main():
     assert base["services"]["caddy"]["build"]["entitlements"] == ["network.host"]
     caddy_dockerfile = (ROOT / "docker/caddy/Dockerfile").read_text(encoding="utf-8")
     assert "sha256sum go.mod go.sum > /out/upstream-module-locks.sha256" in caddy_dockerfile
-    assert "go mod download && go mod verify" in caddy_dockerfile
-    assert "go mod edit -require=golang.org/x/net@v0.60.0" in caddy_dockerfile
+    assert "go mod download all && go mod verify" in caddy_dockerfile
+    assert "-require=golang.org/x/crypto@v0.62.0 -require=golang.org/x/net@v0.65.0" in caddy_dockerfile
     for network in ("chipnet", "testnet", "testnet4", "scalenet", "regtest"):
         model = resolved(network=network)
         assert set(model["services"]) == set(base["services"])
@@ -101,7 +101,7 @@ def main():
     hw = hw_services["electron-cash"]
     assert hw["build"]["args"]["HW_SUPPORT"] == "1"
     assert hw["pull_policy"] == "never"
-    assert hw["image"] == "electron-cash:4.4.6-hw"
+    assert hw["image"] == "electron-cash:4.4.7-hw"
     assert hw["image"] != base["services"]["electron-cash"]["image"]
     assert hw["environment"]["HW_USB_GID"] == str(os.getgid() or os.getuid() or 10001)
     assert hw_services["x11-authority"]["image"] == hw["image"]

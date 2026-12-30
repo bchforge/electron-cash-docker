@@ -23,16 +23,17 @@ def main() -> None:
     assert ci.DISK_HW_WALLET_INCREMENTAL_PEAK_BYTES == 2 * gib
     assert ci.DISK_TOR_IMAGE_PEAK_BYTES == gib + gib // 2
     assert ci.DISK_AUTH_SESSION_PEAK_BYTES == gib // 2
-    assert ci.DISK_CADDY_IMAGE_PEAK_BYTES == 3 * gib
+    assert ci.DISK_CADDY_IMAGE_PEAK_BYTES == 5 * gib
     assert ci.DISK_FAIL2BAN_IMAGE_PEAK_BYTES == gib // 2
     assert ci.DISK_IMAGE_SCAN_PEAK_BYTES == gib
+    assert ci.disk_phase_admission(ci.DISK_FIRST_INSTALL_PEAK_BYTES) == 16 * gib
     assert ci.DISK_PHASE_ADMISSIONS_BYTES == {
         "builder_bootstrap": 8 * gib,
         "normal_wallet": 11 * gib,
         "hardware_wallet_incremental": 8 * gib,
         "tor": 7 * gib + gib // 2,
         "auth_session": 7 * gib,
-        "caddy": 9 * gib,
+        "caddy": 11 * gib,
         "fail2ban": 7 * gib,
         "image_scans": 7 * gib,
         "runtime_acceptance": 8 * gib,

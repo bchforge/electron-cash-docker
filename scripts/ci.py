@@ -33,9 +33,33 @@ import release_security
 from dependency_review import run_dependency_review
 from sast import default_report_directory as sast_report_directory
 from sast import run_sast
+from gate_badges import write_badges
 
 
 ROOT = Path(__file__).resolve().parents[1]
+PIP_TREE_CHECK = r'''import hashlib, importlib.metadata, os, re, sys
+root = sys.argv[1]
+for dist in importlib.metadata.distributions(path=["/opt/electroncash-venv/lib/python3.12/site-packages", "/usr/lib/python3/dist-packages"]):
+    if dist.metadata.get("Name", "").lower() == "setuptools" and dist.version == "70.3.0": raise SystemExit(1)
+items = []
+for base, dirs, files in os.walk(root, followlinks=False):
+    if any(os.path.islink(os.path.join(base, d)) for d in dirs): raise SystemExit(1)
+    for name in files:
+        path = os.path.join(base, name)
+        if os.path.islink(path) or not os.path.isfile(path): raise SystemExit(1)
+        if name.endswith((".pyc", ".pyo")):
+            match = re.fullmatch(r"(.+)\.cpython-\d+(?:\.opt-[012])?\.pyc", name)
+            if os.path.basename(base) != "__pycache__" or not match: raise SystemExit(1)
+            source = os.path.join(os.path.dirname(base), match.group(1) + ".py")
+            if os.path.islink(source) or not os.path.isfile(source): raise SystemExit(1)
+            continue
+        relative = "pip/" + os.path.relpath(path, root).replace(os.sep, "/")
+        with open(path, "rb") as f: digest = hashlib.sha256(f.read()).hexdigest()
+        items.append((relative, digest))
+h = hashlib.sha256()
+for relative, digest in sorted(items): h.update((relative + "\0" + digest + "\n").encode())
+print(h.hexdigest())
+'''
 TASK_BUILDKIT_IMAGE = "moby/buildkit@sha256:28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8"
 ENV_FILE = ROOT / ".env.example"
 EXCEPTION_FILE = ROOT / "security" / "vulnerability-exceptions.json"
@@ -53,7 +77,7 @@ TRIVY_ARCHIVE_PINS = {
 }
 HIGH_SEVERITIES = {"HIGH", "CRITICAL"}
 BASELINE_HEAD = "a342e623a491390321b7bd44fab5166ee84c14f5"
-CADDY_BASE_IMAGE = "caddy@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f"
+CADDY_BASE_IMAGE = "ubuntu:24.04"
 ACCEPTANCE_TESTS = (
     "test_caddy_version.py",
     "test_login_locale_runtime.py",
@@ -471,6 +495,7 @@ def finalize_manifest(manifest: dict[str, Any]) -> None:
     (Path(manifest["report_dir"]) / "gate-manifest.sha256").write_text(
         f"{digest}  gate-manifest.json\n", encoding="utf-8"
     )
+    write_badges(manifest)
 
 
 def acceptance_skip_reason(test: str, host_system: str | None = None) -> str | None:
@@ -716,11 +741,35 @@ def sanitized_secret_document(document: dict[str, Any]) -> dict[str, Any]:
     return redact(document)
 
 
+def pip_vendor_setuptools_proof(document: dict[str, Any], image_id: str,
+                                 tree_digest: str) -> dict[str, Any]:
+    """Bind Trivy's bundled-setuptools finding to the exact official pip wheel.
+
+    GHSA-5rjg-fvgr-3xxf affects setuptools.package_index, absent from this
+    particular wheel. The digest covers every installed pip file, not just
+    vendor.txt; anything different must go through the ordinary HIGH policy.
+    """
+    expected = "e54426fa4c39020d9d67e7fcbf732a7cb3d54fc6cfa046365a6b2200cca78c9c"
+    if tree_digest != expected or document.get("Metadata", {}).get("ImageID") != image_id:
+        return {}
+    packages = [p for result in document.get("Results", []) for p in result.get("Packages", [])]
+    pip = [p for p in packages if p.get("Name") == "pip" and p.get("Version") == "26.3.1"
+           and p.get("FilePath") == "opt/electroncash-venv/lib/python3.12/site-packages/pip-26.3.1.dist-info/METADATA"]
+    bundled = [p for p in packages if p.get("Name") == "setuptools" and p.get("Version") == "70.3.0"]
+    if (len(pip) != 1 or len(bundled) != 1 or bundled[0].get("AnalyzedBy") != "sbom"
+            or bundled[0].get("FilePath") or not pip[0].get("Layer")
+            or pip[0]["Layer"] != bundled[0].get("Layer")):
+        return {}
+    return {"verified": True, "image_id": image_id, "layer": pip[0]["Layer"],
+            "pip_tree_sha256": tree_digest, "advisory": "https://github.com/advisories/GHSA-5rjg-fvgr-3xxf"}
+
+
 def enforce_vulnerability_policy(
     findings_by_scope: list[tuple[str, list[dict[str, Any]]]],
     exceptions: list[dict[str, Any]],
     report_dir: Path,
     manifest: dict[str, Any],
+    pip_vendor_proofs: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     dispositions: list[dict[str, Any]] = []
     failures: list[str] = []
@@ -751,7 +800,19 @@ def enforce_vulnerability_policy(
             else:
                 fixed_version = str(finding.get("FixedVersion") or "").strip()
                 exception = vulnerability_exception_match(finding, scope, exceptions)
-                if fixed_version:
+                proof = (pip_vendor_proofs or {}).get(scope, {})
+                vendor_not_affected = (
+                    scope in {"image:electron-cash", "image:ledger"}
+                    and finding.get("VulnerabilityID") == "CVE-2025-47273"
+                    and finding.get("PkgName") == "setuptools"
+                    and finding.get("InstalledVersion") == "70.3.0"
+                    and finding.get("FixedVersion") == "78.1.1"
+                    and finding.get("Layer") == proof.get("layer")
+                    and bool(proof.get("verified"))
+                )
+                if vendor_not_affected:
+                    disposition = "PASS_WITH_DOCUMENTED_NOT_APPLICABLE_PROOF"
+                elif fixed_version:
                     disposition = "FAIL_FIXABLE_HIGH_OR_CRITICAL"
                     failures.append(
                         f"{scope}:{finding.get('VulnerabilityID')}:{finding.get('PkgName')} has fix {fixed_version}"
@@ -853,10 +914,12 @@ DISK_NORMAL_WALLET_PEAK_BYTES = 5 * 1024**3
 DISK_HW_WALLET_INCREMENTAL_PEAK_BYTES = 2 * 1024**3
 DISK_TOR_IMAGE_PEAK_BYTES = (1 * 1024**3) + (512 * 1024**2)
 DISK_AUTH_SESSION_PEAK_BYTES = 512 * 1024**2
-DISK_CADDY_IMAGE_PEAK_BYTES = 3 * 1024**3
+# Ubuntu/Go Caddy builds have consumed over 4 GiB; round up to retain headroom.
+DISK_CADDY_IMAGE_PEAK_BYTES = 5 * 1024**3
 DISK_FAIL2BAN_IMAGE_PEAK_BYTES = 512 * 1024**2
 DISK_IMAGE_SCAN_PEAK_BYTES = 1 * 1024**3
 DISK_RUNTIME_PEAK_BYTES = 2 * 1024**3
+DISK_FIRST_INSTALL_PEAK_BYTES = 10 * 1024**3
 DISK_SAST_PEAK_BYTES = 1 * 1024**3
 
 
@@ -1109,7 +1172,7 @@ def _buildx_protection_metadata(text: str) -> dict[str, Any]:
                      if line.strip().startswith("Last Activity:")]
     statuses = [line.strip().partition(":")[2].strip() for line in lines
                 if line.strip().startswith("Status:")]
-    configuration_lines = [line.rstrip() for line in lines
+    configuration_lines = [re.sub(r'^(\s*[^:]+:)[ \t]+', r'\1 ', line.rstrip()) for line in lines
                            if line.strip() and not line.strip().startswith(("Last Activity:", "Status:"))]
     nodes: list[dict[str, str]] = []
     in_nodes = False
@@ -1643,6 +1706,9 @@ def ensure_task_buildx_builder(*, report_dir: Path, manifest: dict[str, Any] | N
         present = any(line.split() and line.split()[0].rstrip("*") == name for line in listed)
         if not existing and present:
             raise ValidationError(f"Buildx builder name is already present without a task ownership record: {name}")
+        if existing and (not present or existing.get("state") != "ready" or
+                         not existing.get("resources", {}).get("container_id")):
+            raise ValidationError("task builder is absent or its ownership record is incomplete; review required")
         if not existing:
             container_name = f"buildx_buildkit_{name}0"
             stale_container = run(["docker", "ps", "-aq", "--filter", f"name=^{container_name}$"], timeout=60)
@@ -1688,10 +1754,14 @@ def ensure_task_buildx_builder(*, report_dir: Path, manifest: dict[str, Any] | N
                                      if mount.get("Type") == "volume" and mount.get("Name"))
             if current_volumes != record["resources"].get("volumes", []):
                 raise ValidationError("task-owned BuildKit state-volume identity changed")
+        record = refresh_task_builder_record(record_path, name)
+        if (not record.get("resources", {}).get("container_id") or
+                record.get("resources", {}).get("volumes") != [f"buildx_buildkit_{name}0_state"] or
+                record.get("resources", {}).get("container_status") != "running"):
+            raise ValidationError("task BuildKit container or its owned state volume is missing")
         record.update({"state": "ready", "last_verified_at": utc_now(),
                        "inspect_sha256": sha256_bytes(inspect.encode())})
         save(record)
-        record = refresh_task_builder_record(record_path, name)
         if manifest is not None:
             manifest["task_owned_builder"] = {"name": name, "driver": "docker-container",
                                                "record": str(record_path), "created_or_reused": True}
@@ -1830,6 +1900,11 @@ def _context_input_manifest(context: Path, dockerfile: Path) -> dict[str, Any]:
     inputs: dict[str, dict[str, Any]] = {}
 
     def include(path: Path) -> None:
+        path = Path(os.path.abspath(path))
+        try:
+            path.relative_to(context)
+        except ValueError as error:
+            raise ValidationError(f"Docker build input escapes its context: {path}") from error
         if path.is_dir() and not path.is_symlink():
             for child in sorted(path.rglob("*")):
                 if child.is_file() or child.is_symlink():
@@ -1916,6 +1991,11 @@ def validate_image_reuse(descriptor: dict, proof: dict) -> None:
     modes = {p: format(stat.S_IMODE((Path(descriptor['context']) / p).lstat().st_mode), '04o') for p in descriptor['inputs']}
     if proof.get('input_modes') != modes:
         raise ValidationError('verified candidate image input modes do not match')
+
+
+def assert_candidate_image_ids(recorded: dict[str, str], inspected: dict[str, str]) -> None:
+    if not inspected or not all(inspected.values()) or inspected != recorded:
+        raise ValidationError("candidate image tag changed after its recorded build")
 
 
 def write_compose_override(
@@ -2744,6 +2824,7 @@ def acceptance(
     cache_dir: Path | None = None,
     raw_directory: Path | None = None,
 ) -> dict[str, Any]:
+    reject_image_reuse()
     report_dir = report_dir or report_directory(new_run_id())
     report_dir.mkdir(parents=True, exist_ok=True)
     exceptions = load_vulnerability_exceptions()
@@ -3004,32 +3085,6 @@ def _acceptance(
             image_build_records.append(record)
             save_build_evidence()
             try:
-                reuse_path = os.environ.get('CI_VERIFIED_IMAGE_REUSE')
-                if reuse_path:
-                    if os.environ.get('CI_FRESH_BUILD') == '1':
-                        raise ValidationError('fresh no-cache acceptance cannot reuse images')
-                    reuse = json.loads(Path(reuse_path).read_text())
-                    proofs = [p for p in reuse['proof'].values() if p['variant'] == variant]
-                    if len(proofs) != 1:
-                        raise ValidationError('missing/ambiguous verified candidate image proof')
-                    proof = proofs[0]
-                    validate_image_reuse(descriptor, proof)
-                    source = proof['image_reference']
-                    item = json.loads(checked(['docker', 'image', 'inspect', source], env=build_environment, log_path=acceptance_log).stdout)[0]
-                    if item['Id'] != proof['image_id'] or item['Os'] + '/' + item['Architecture'] != proof['image_platform']:
-                        raise ValidationError('verified candidate image identity/platform changed')
-                    # Destination was reserved absent above. The owner shim forbids
-                    # general retagging; this exact verified source/absent destination
-                    # pair is the narrowly authorized gate operation.
-                    docker_ownership.assert_absent('image', image_ref)
-                    checked([environment['CI_REAL_DOCKER'], 'image', 'tag', source, image_ref], timeout=60, log_path=acceptance_log)
-                    docker_ownership.record_image_attempt(registry, image_ref, owner_token, item['Id'])
-                    image_ids[image_key] = item['Id']
-                    record.update(status='PASS', image_id=item['Id'], image_platform=proof['image_platform'],
-                                  build_mode='verified exact image reuse', input_modes=proof['input_modes'],
-                                  reused_from=source, reuse_proof_sha256=sha256_file(Path(reuse_path)), finished_at=utc_now())
-                    save_build_evidence()
-                    return item['Id']
                 free_before = require_build_capacity(
                     f"before {variant} build", manifest, minimum_free_bytes=phase_admission_bytes)
                 record.update({"status": "RUNNING", "disk_free_before_bytes": free_before,
@@ -3046,6 +3101,15 @@ def _acceptance(
                 checked(build_command, env=build_environment, timeout=1800,
                         log_path=acceptance_log, disk_floor_bytes=DISK_FLOOR_BYTES,
                         disk_cancel_bytes=DISK_CANCEL_TRIGGER_BYTES, manifest=manifest)
+                observed_base = run(["docker", "image", "inspect", "ubuntu:24.04"], timeout=60)
+                if observed_base.returncode == 0:
+                    base_items = json.loads(observed_base.stdout)
+                    if isinstance(base_items, list) and len(base_items) == 1:
+                        record["local_base_observation"] = {
+                            "id": base_items[0].get("Id"), "repo_digests": base_items[0].get("RepoDigests") or [],
+                            "scope": "daemon observation after build; not proof of the BuildKit-resolved digest"}
+                else:
+                    record["local_base_observation"] = {"scope": "not available in daemon image store"}
                 free_after = require_disk_floor(f"after {variant} build", manifest)
                 image_id = checked(["docker", "image", "inspect", "--format", "{{.Id}}", image_ref],
                                    env=build_environment, log_path=acceptance_log).stdout.strip()
@@ -3092,7 +3156,7 @@ def _acceptance(
                     f"{stage} requires {required_free_bytes} bytes; no obsolete task cache exists to reclaim"
                 )
             before_by_id = {item.get("ID"): item for item in before_items}
-            checked(["docker", "buildx", "prune", "--builder", owned_builder, "--all", "--force"],
+            checked(task_builder_prune_command(owned_builder),
                     env=environment, timeout=300, log_path=acceptance_log)
             after_items = task_builder_cache_inventory()
             after_by_id = {item.get("ID"): item for item in after_items}
@@ -3150,13 +3214,16 @@ def _acceptance(
                 image_ref=ec_image, build_model=model, compose_files=normal_compose_files,
                 prefix=canonical_command, build_environment=environment,
                 phase_admission_bytes=DISK_NORMAL_WALLET_ADMISSION_BYTES)
-            # Keep the exact normal wallet layers hot for the immediately
-            # following HW variant; no prune or unrelated image build intervenes.
+            hardware_admission = hardware_wallet_admission(os.environ.get("CI_FRESH_BUILD") == "1")
+            if os.environ.get("CI_FRESH_BUILD") == "1":
+                retain_or_reclaim_completed_cache(
+                    "hardware-wallet-build", hardware_admission,
+                    "fresh hardware build does not consume cached normal-wallet layers")
             build_candidate_image(
                 service_name="electron-cash", image_key="ledger", variant="electron-cash-hw",
                 image_ref=ledger_image, build_model=ledger_model, compose_files=ledger_compose_files,
                 prefix=ledger_command, build_environment=ledger_environment,
-                phase_admission_bytes=DISK_HW_WALLET_ADMISSION_BYTES)
+                phase_admission_bytes=hardware_admission)
             retain_or_reclaim_completed_cache(
                 "caddy-image-build", DISK_CADDY_ADMISSION_BYTES,
                 "normal and HW wallet configurations have completed their final shared-cache consumer")
@@ -3219,6 +3286,7 @@ def _acceptance(
             }
             if not all(inspected_ids.values()):
                 raise ValidationError("candidate image ID was empty")
+            assert_candidate_image_ids(image_ids, inspected_ids)
             image_ids.update(inspected_ids)
             for key, image_ref in candidate_images.items():
                 docker_ownership.record_image_attempt(registry, image_ref, owner_token, image_ids[key])
@@ -3385,7 +3453,24 @@ def _acceptance(
                 log_path=report_dir / "inventory-commands.log").stdout
             (report_dir / "caddy-package-deps.txt").write_text(package_deps)
             require_fresh_trivy_database(cache_dir, policy_manifest)
-            enforce_vulnerability_policy(image_findings, exceptions, report_dir, policy_manifest)
+            # The wheel hash in docker/Dockerfile was verified against PyPI.
+            # This digest is the sorted path/content manifest of its entire pip/ tree.
+            pip_proofs = {}
+            for scope, image, key, report in (
+                ("image:electron-cash", ec_image, "electron_cash", "electron-cash.json"),
+                ("image:ledger", ledger_image, "ledger", "ledger.json"),
+            ):
+                digest = checked(["docker", "run", "--rm", "--network", "none", "--read-only",
+                    "--cap-drop", "ALL", "--security-opt", "no-new-privileges:true", "--entrypoint", "python3",
+                    image, "-c", PIP_TREE_CHECK, "/opt/electroncash-venv/lib/python3.12/site-packages/pip"],
+                    env=environment, timeout=60,
+                    log_path=report_dir / "inventory-commands.log").stdout.strip()
+                document = json.loads((report_dir / report).read_text())
+                proof = pip_vendor_setuptools_proof(document, image_ids[key], digest)
+                if proof:
+                    pip_proofs[scope] = proof
+            json_write(report_dir / "pip-vendor-setuptools-proof.json", pip_proofs)
+            enforce_vulnerability_policy(image_findings, exceptions, report_dir, policy_manifest, pip_proofs)
             validate_exception_usage(exceptions, policy_manifest, report_dir)
             policy_manifest['candidate_image_ids'] = image_ids
             persist_manifest(policy_manifest)
@@ -3431,7 +3516,7 @@ def _acceptance(
                     record_acceptance_skip(manifest, test, skip_reason)
                     continue
                 retain_or_reclaim_completed_cache(
-                    f"runtime-acceptance:{test}", DISK_RUNTIME_ADMISSION_BYTES,
+                    f"runtime-acceptance:{test}", disk_phase_admission(DISK_FIRST_INSTALL_PEAK_BYTES) if test == "test_first_install.py" else DISK_RUNTIME_ADMISSION_BYTES,
                     f"runtime suite {test} does not consume BuildKit cache; reclaim only if measured admission is lost")
                 if manifest is not None:
                     manifest["acceptance_test_results"].append(
@@ -3736,7 +3821,24 @@ def _acceptance(
     return {"images": image_ids, "cleanup": cleanup}
 
 
+def reject_image_reuse() -> None:
+    if os.environ.get("CI_VERIFIED_IMAGE_REUSE"):
+        raise ValidationError("image reuse cannot establish current Ubuntu base and package revisions")
+
+
+def hardware_wallet_admission(fresh: bool) -> int:
+    return DISK_NORMAL_WALLET_ADMISSION_BYTES if fresh else DISK_HW_WALLET_ADMISSION_BYTES
+
+
+def task_builder_prune_command(builder: str) -> list[str]:
+    # Keep verified download caches across fresh normal/HW builds; all cache
+    # hits are independently hash checked by their consumers.
+    return ["docker", "buildx", "prune", "--builder", builder, "--all", "--force",
+            "--filter", "type!=exec.cachemount"]
+
+
 def gate() -> int:
+    reject_image_reuse()
     run_id = new_run_id()
     report_dir = report_directory(run_id)
     identity = candidate_identity(report_dir)
@@ -3766,7 +3868,7 @@ def gate() -> int:
             },
             "phase_admissions_bytes": DISK_PHASE_ADMISSIONS_BYTES,
             "after_cleanup_hard_reserve_bytes": DISK_FLOOR_BYTES,
-            "build_mode": ("--pull --no-cache; normal and HW wallets consecutive" if os.environ.get("CI_FRESH_BUILD") == "1"
+            "build_mode": ("--pull --no-cache; full normal and HW admission" if os.environ.get("CI_FRESH_BUILD") == "1"
                            else "cache-aware; normal and HW wallets consecutive; unique configurations built once"),
             "peak_estimates_are_measured": False,
             "peak_estimate_note": "Phase peaks are conservative admission estimates; actual samples are recorded per phase.",

@@ -1,46 +1,44 @@
-# Electron Cash Docker v1.0 — Guía de usuario
+# Electron Cash Docker — Guía de usuario
 
-[English](USER-GUIDE.md) · [README](../README.md) · [Seguridad](../SECURITY.md)
+<!-- English source SHA-256: 9faa91323017038bd8712bc40e9675d1696ac26b34bd29fe4b75bed325284155 -->
 
-## Qué es Electron Cash Docker
+## ¿Qué es Electron Cash Docker?
 
-Con Electron Cash Docker (ECD) puedes utilizar Electron Cash 4.4.6, una cartera
+Con Electron Cash Docker (ECD) puedes utilizar Electron Cash 4.4.7, una cartera
 de Bitcoin Cash (BCH), en un equipo que controlas tú: crear o recuperar una
 cartera, recibir BCH y revisar y enviar pagos. Docker reúne la aplicación y sus
 dependencias; Docker Compose compila y pone en marcha los servicios necesarios.
 
 Está pensado para quienes se manejan instalando Docker, editando un archivo de
-configuración y ejecutando comandos, y quieren una instalación reproducible.
+configuración y ejecutando comandos, y quieren una instalación consistente.
 Lo habitual es acceder **desde el navegador del mismo equipo**. noVNC muestra
 la aplicación de escritorio de Electron Cash: la cartera se ejecuta en el
 contenedor, no en el navegador. También puedes optar por una ventana nativa
 o por automatización.
 
-Los datos se conservan en un volumen Docker, pero **ese volumen no es una copia
-de seguridad**. Guarda la semilla sin conexión y haz copias cifradas por separado.
-La contraseña de acceso web, la de cifrado de la cartera y la de la copia
-protegen cosas distintas. Docker no protege la cartera frente a un equipo
-comprometido ni frente a su administrador. Tor y CashFusion manual están
-disponibles, pero no garantizan el anonimato.
+> [!IMPORTANT]
+> Los datos se conservan en un volumen Docker, pero **ese volumen no es una copia
+> de seguridad**. Guarda la semilla sin conexión y haz copias cifradas por separado.
+> La contraseña de acceso web, la de cifrado de la cartera y la de la copia
+> protegen cosas distintas. Docker no protege la cartera frente a un equipo
+> comprometido ni frente a su administrador. Tor y CashFusion manual están
+> disponibles, pero no garantizan el anonimato.
 
-Esta guía corresponde al **candidato de v1.0**. Que esté preparado localmente
-no significa que se haya publicado: el repositorio público puede no incluir
-sus cambios. Consulta las [notas de versión](../CHANGELOG.md#v10) y, para usar
-el candidato, parte de la copia del código o del paquete revisado correspondiente.
+Esta guía describe la versión v1.0.1. Consulta el [registro de cambios](../CHANGELOG.md).
 
-### Busca lo que necesitas
+### Índice
 
-- [Elegir la instalación](#elegir-la-instalación)
+- [Elegir el tipo de instalación](#elegir-el-tipo-de-instalación)
 - [Instalar, acceder y crear la primera cartera](#instalación-y-primer-inicio)
 - [Uso diario y cierre](#uso-diario-y-cierre)
 - [Preferencias, privacidad y plugins](#preferencias-privacidad-y-plugins)
 - [Copia, restauración y recuperación](#copia-restauración-y-recuperación)
 - [Otras formas de acceso](#otras-formas-de-acceso)
-- [Actualización y diagnóstico](#diagnóstico-y-actualización)
+- [Diagnóstico y actualización](#diagnóstico-y-actualización)
 - [Probar sin fondos](#probar-sin-fondos)
 - [Opciones técnicas y límites](#opciones-técnicas-y-límites)
 
-## Elegir la instalación
+## Elegir el tipo de instalación
 
 Para una cartera personal, empieza con el **navegador en el mismo equipo**.
 Docker y el navegador deben estar en ese ordenador: la dirección de bucle local
@@ -49,7 +47,7 @@ cuando necesites sus funciones. El acceso remoto exige configurar HTTPS expresam
 
 | Equipo o necesidad | Modalidad |
 |---|---|
-| Linux, macOS o Windows con Docker disponible | Navegador local; sigue el inicio rápido de abajo |
+| Linux, macOS o Windows con Docker disponible | Navegador local. Sigue el [inicio rápido](#instalación-y-primer-inicio). |
 | Escritorio Linux con X11/XWayland | [Ventana nativa](#gui-nativa-y-ledger) con el archivo Compose de GUI |
 | Escritorio macOS | [Ventana nativa](#gui-nativa-y-ledger) con Docker Desktop y XQuartz |
 | Escritorio Windows | Navegador; no hay una modalidad de ventana nativa admitida |
@@ -57,14 +55,17 @@ cuando necesites sus funciones. El acceso remoto exige configurar HTTPS expresam
 | Automatización sin ventana | [Servicio headless](#headless-y-rpc); JSON-RPC se activa por separado |
 | Navegador en otro ordenador | [Acceso remoto protegido](#acceso-local-y-remoto-protegido) |
 
-Necesitas Docker Engine 20.10+ y Compose 2.24+ (los archivos adicionales usan
-`!reset`), al menos 2 GiB de memoria disponible y unos 2 GiB para las imágenes.
-Reserva más espacio y memoria para compilar desde cero; el tiempo depende de
-las descargas y del equipo. Docker Desktop proporciona el entorno Docker de
+Se requiere Docker Engine 20.10 o posterior. La configuración de compilación
+requiere Docker Compose 2.27 o posterior.
+
+La validación con Compose 2.27.0 cubre la compilación de Caddy y el arranque con imágenes ya construidas. Compose 5.3.1 resolvió la configuración actual (los archivos adicionales usan
+`!reset`). La memoria y el espacio dependen de la plataforma y la carga; reserva
+recursos adicionales para compilar desde cero. El tiempo depende de las descargas
+y del equipo. Docker Desktop proporciona el entorno Docker de
 la modalidad documentada de macOS y del acceso por navegador en Windows,
 con contenedores Linux. XQuartz solo hace falta para la ventana nativa de macOS.
 
-Ejecuta los comandos desde la raíz del repositorio. El inicio rápido usa un
+Ejecuta los comandos desde la raíz del repositorio. El [inicio rápido](#instalación-y-primer-inicio) usa un
 terminal POSIX en Linux/macOS. En Windows puedes usar PowerShell, con el comando
 de copia indicado abajo, o WSL/Git Bash con acceso a Docker. Los comandos Docker
 sin asignaciones de variables sirven en ambos terminales. Los scripts Linux
@@ -73,24 +74,22 @@ no hace compatibles todas las modalidades Linux.
 
 Usa el mismo proyecto Compose y los mismos archivos adicionales (overlays) al
 iniciar, detener, hacer copias y actualizar. Si prefieres familiarizarte con la
-aplicación antes de crear una cartera real, sigue la [prueba Chipnet separada](#probar-sin-fondos).
+aplicación antes de crear una cartera real, sigue la [prueba aislada con `chipnet`](#probar-sin-fondos).
 
 ## Instalación y primer inicio
 
-Estos pasos inician el acceso por navegador local en **mainnet**, la red de BCH
-real. Para practicar, sigue la prueba Chipnet aislada en lugar de convertir
-esta instalación en una demostración.
+> [!NOTE]
+> Estos pasos inician el acceso por navegador local en **`mainnet`**, la red de BCH
+> real. Para practicar, sigue la prueba aislada con `chipnet` en lugar de convertir
+> esta instalación en una demostración.
 
 1. Obtén el código de la versión que quieres utilizar. Con Git instalado,
    estos comandos descargan el repositorio público y te sitúan en su raíz:
 
    ```bash
-   git clone https://gitlab.com/bchforge/electron-cash-docker
+   git clone https://github.com/bchforge/electron-cash-docker
    cd electron-cash-docker
    ```
-
-   Si el candidato aún no está publicado, abre la copia revisada que hayas
-   recibido. Clonar el repositorio no basta para obtener sus cambios de v1.0.
 
 2. Crea `.env`, el archivo de ajustes locales. **Omite este paso si ya existe**
    para no sobrescribir tu configuración. En un terminal POSIX de Linux/macOS:
@@ -127,7 +126,7 @@ esta instalación en una demostración.
 4. Compila e inicia (estos comandos Docker también sirven en PowerShell):
 
    ```bash
-   docker compose build --pull
+   docker compose build --pull --no-cache
    docker compose up -d
    docker compose ps
    ```
@@ -136,8 +135,9 @@ esta instalación en una demostración.
    dependencias verificadas y puede tardar más que los siguientes inicios.
 
 5. Abre **`http://127.0.0.1/`** en ese equipo. Introduce la contraseña web y pulsa
-   **Connect**; no se pide usuario. Deja **Remember this session** sin marcar
-   para un acceso breve; márcalo únicamente en un dispositivo de confianza.
+   **Conectar** (**Connect** en inglés). No se pide usuario. Deja sin marcar
+   **Recordar esta sesión** (**Remember this session** en inglés)
+   para un acceso breve. Activa esta opción únicamente en un dispositivo de confianza.
    Aparecerá Electron Cash y, si el volumen es nuevo, su asistente de cartera.
 
    Si el puerto 80 está ocupado, define `CADDY_HTTP_HOST_PORT=18080` (u otro
@@ -162,7 +162,7 @@ Pon a la cartera un nombre que puedas reconocer y elige la opción que correspon
   Sigue el asistente según el tipo de cartera. Si utilizaste una extensión de
   semilla o frase de derivación, consérvala e introdúcela también: no es la
   contraseña de cifrado de la cartera. Si tienes un archivo `.ecd.gpg`,
-  el procedimiento es distinto: consulta [Restaurar una copia](#restaurar-una-copia).
+  el procedimiento es distinto: consulta cómo [restaurar una copia](#restaurar-una-copia).
 
 Establece una contraseña de cifrado antes de usar fondos importantes y termina
 el asistente. Comprueba la red y el estado de conexión antes de usar la cartera.
@@ -193,7 +193,7 @@ cifrada, además de ese material de recuperación independiente y sin conexión.
 de recepción para obtener una dirección. Comprueba la red y comparte la dirección
 o su código QR con quien vaya a pagarte. Consulta el historial para ver la llegada
 de la transacción y sus confirmaciones. Una dirección de una red de prueba no
-es un destino de pago en mainnet.
+es un destino de pago en `mainnet`.
 
 **Para enviar:** utiliza la vista de envío, introduce la dirección BCH del
 destinatario y el importe, y revisa destino, red, cantidad y comisión antes de
@@ -211,14 +211,21 @@ El volumen Docker predeterminado se llama `bchforge-electron-cash-data` y se
 monta en `/home/electroncash/.electron-cash`. Es un espacio de almacenamiento
 gestionado por Docker: los archivos y la configuración de la cartera se conservan
 al reiniciar o recrear contenedores y al ejecutar `docker compose down`.
-**Un volumen persistente no es una copia de seguridad. Nunca uses
-`down --volumes` con datos reales.** Vuelve a la cartera con el mismo volumen y proyecto.
+
+> [!WARNING]
+> Un volumen persistente no es una copia de seguridad. Nunca uses
+> `down --volumes` con datos reales.
+
+Vuelve a la cartera con el mismo volumen y proyecto.
 
 ### Cerrar y reiniciar una sesión GUI del navegador
 
 Cerrar una pestaña desconecta ese navegador, pero no cierra la cartera.
-En Electron Cash 4.4.6, **File > Quit / Ctrl+Q cierra la ventana de cartera actual**.
-Cerrar la ventana conserva su archivo. **File > Delete** elimina el archivo
+En Electron Cash 4.4.7, **Archivo → Salir** (**File → Quit** en inglés) o
+**Ctrl+Q** cierra la ventana de la cartera actual.
+Cerrar la ventana conserva su archivo. **Archivo → Borrar…**
+(**Archivo → Eliminar…** en español de Argentina y **File → Delete…** en inglés)
+elimina el archivo
 seleccionado tras las confirmaciones, comprobaciones de contraseña y diálogo
 de finalización de Electron Cash; no sirve para cerrar una ventana. Cancelar
 la eliminación o que esta falle no termina por sí solo la sesión.
@@ -266,16 +273,22 @@ unhealthy por sí solo no provoca un reinicio automático.
 ### Acceso web y duración de la sesión
 
 El navegador conserva una cookie HTTP; el servidor guarda la sesión por separado
-de los datos de cartera. Sin **Remember this session**, el acceso caduca
-**30 minutos después de iniciar sesión**. Al marcarlo, puede durar hasta
-**30 días**. Usar la cartera no amplía ninguno de esos plazos. Cerrar la pestaña,
+de los datos de cartera. Sin **Recordar esta sesión**, el acceso caduca
+**tras 30 minutos sin interactuar con el escritorio**, con un máximo de
+**24 horas** desde el acceso. Si activas esta opción, la sesión dura hasta **30 días** desde el
+inicio de sesión.
+
+La actividad del ratón y el teclado en el escritorio reinicia el contador de
+inactividad. Las consultas en segundo plano no lo hacen. La actividad se comunica como máximo
+una vez cada 10 segundos, por lo que la caducidad puede adelantarse hasta
+10 segundos respecto de los 30 minutos desde la última interacción. Cerrar la pestaña,
 Electron Cash o los contenedores no revoca por sí solo el acceso web.
 
 Para una sesión temporal, volver a la dirección raíz del sitio `/` la elimina
 y muestra el formulario. Una sesión recordada válida, en cambio, vuelve al
 escritorio. La [referencia de sesiones](#referencia-de-sesiones-web) explica el
 endpoint de cierre y las demás reglas de caducidad y revocación. Cambiar la
-contraseña web y recrear invalida las sesiones anteriores. Las copias de cartera
+contraseña web y volver a crear los contenedores invalida las sesiones anteriores. Las copias de cartera
 no incluyen sesiones web. No confíes en cerrar el navegador para borrar la
 cookie: algunos la recuperan al abrirse de nuevo.
 
@@ -296,24 +309,25 @@ portapapeles; la entrada virtual no protege un equipo comprometido.
 Electron Cash se inicia en inglés por defecto (`EC_LANGUAGE=en_US`). Para una
 **configuración nueva**, establece `EC_LANGUAGE` en `.env` con cualquier código
 de idioma admitido por la versión fijada de Electron Cash. Se admiten los 38
-códigos oficiales de EC 4.4.6; un valor vacío (`EC_LANGUAGE=`) selecciona Sistema. Solo los
+códigos oficiales de EC 4.4.7; un valor vacío (`EC_LANGUAGE=`) selecciona Sistema. Solo los
 códigos inválidos impiden el inicio antes de inicializar la cartera. Los volúmenes
 existentes conservan el idioma guardado, incluso Sistema o una clave histórica
 ausente. Cambia el idioma en Preferencias de Electron Cash: se conserva tras
 reiniciar y el login ECD lo refleja al recargar, sin reiniciar el contenedor.
-Se admiten variantes regionales y RTL; la documentación sigue solo en EN/ES.
+Se admiten variantes regionales y RTL; el README y la guía de usuario están disponibles en ocho idiomas.
 `DARK_MODE=true` activa el tema oscuro nativo. Si falta, está vacío o vale
 `false`, se aplica el tema claro y se elimina una preferencia oscura guardada.
 Se ignoran los espacios de los extremos y las diferencias entre mayúsculas
 y minúsculas; se rechazan los valores distintos de true/false.
 
-Después de editar `.env`, recrea con `docker compose up -d` y los mismos archivos
+Después de editar `.env`, vuelve a crear los contenedores con `docker compose up -d` y los mismos archivos
 adicionales que use tu instalación. `restart` mantiene el entorno antiguo del
 contenedor. El idioma solo inicializa configuraciones nuevas, también en ventanas
 nativas y headless; el tema se aplica en cada inicio y sustituye el tema guardado.
 Los cambios de tema hechos en la interfaz pueden durar la sesión actual.
 Estas opciones no modifican `LANG`, `LC_ALL`, `LANGUAGE`
-ni los controles de noVNC; headless no tiene interfaz gráfica.
+ni los controles de noVNC; headless no tiene interfaz gráfica. La página de acceso
+sigue el idioma configurado; consulta la [configuración del idioma](../README-ES.md#idioma).
 
 ### Tor y CashFusion
 
@@ -333,7 +347,7 @@ defecto. Empieza por los controles manuales de la interfaz; las carteras cifrada
 siguen necesitando su desbloqueo habitual. Para desactivar el plugin, establece
 `CASHFUSION_ENABLED=false`. No se garantiza disponer de servidor, monedas aptas,
 una ronda completada ni anonimato. Puede no haber servicios de fusión en redes
-de prueba; el ensayo Chipnet de abajo no debe iniciar ninguna ronda.
+de prueba; el ensayo `chipnet` de abajo no debe iniciar ninguna ronda.
 
 Los ajustes iniciales solo rellenan preferencias que aún no existen: lo que
 cambies en la interfaz se conserva al reiniciar, igual que el idioma, pero a
@@ -348,11 +362,11 @@ inválidos impiden arrancar antes de modificar la configuración.
 
 Conserva `NETWORK=mainnet` para BCH real. Las demás redes tienen datos de
 cartera y configuración separados en el volumen; cambiar de red puede mostrar
-otra cartera o una vacía. Define `NETWORK` en `.env` y recrea con los mismos
+otra cartera o una vacía. Define `NETWORK` en `.env` y vuelve a crear los contenedores con los mismos
 archivos de modalidad. Haz copias y restaura con la red correspondiente.
 La [referencia de redes](#redes-y-ciclo-de-vida) recoge los valores admitidos
 y sus restricciones; para practicar sin fondos, sigue la
-[prueba Chipnet aislada](#probar-sin-fondos).
+[prueba aislada con `chipnet`](#probar-sin-fondos).
 
 ### Plugins
 
@@ -409,9 +423,9 @@ en `.env`. No permitas que otra instalación escriba en el mismo volumen.
 2. Introduce y confirma una contraseña robusta para la copia cuando se solicite.
    No la pases como argumento ni variable de entorno. Si Electron Cash está
    ejecutándose, el script lo detiene temporalmente para obtener una copia
-    coherente y, si todo va bien, devuelve ese servicio a su estado previo.
-    Si estaba detenido, seguirá detenido. Revisa cualquier error de reinicio:
-    que se haya creado el archivo no implica que el servicio haya vuelto a arrancar.
+   coherente y, si todo va bien, devuelve ese servicio a su estado previo.
+   Si estaba detenido, seguirá detenido. Revisa cualquier error de reinicio:
+   que se haya creado el archivo no implica que el servicio haya vuelto a arrancar.
 3. Comprueba el mensaje de éxito y conserva **`backups/wallet-copy.ecd.gpg`**.
    `BACKUP_DIR` permite elegir otro destino; usa una ruta absoluta del host.
    No se sobrescribe una copia existente.
@@ -475,18 +489,19 @@ hashes; no convierten formatos de cartera arbitrarios.
 4. Comprueba el resultado. Si Electron Cash estaba funcionando, el script lo
    reinicia y comprueba su arranque y estado. **Si estaba detenido, seguirá
    detenido**: en ese caso no fuerza el inicio ni una comprobación de salud.
-    Inicia tú la modalidad elegida cuando corresponda, con `docker compose up -d`
-    y el mismo proyecto y archivos, y comprueba en Electron Cash la cartera
-    recuperada y sus metadatos. Puede seguir haciendo falta la
+   Inicia tú la modalidad elegida cuando corresponda, con `docker compose up -d`
+   y el mismo proyecto y archivos, y comprueba en Electron Cash la cartera
+   recuperada y sus metadatos. Puede seguir haciendo falta la
    contraseña de cifrado de la cartera después de descifrar la copia.
 
-Si falla la sustitución o el arranque posterior, el script intenta recuperar
-el estado guardado. Si no puede terminar esa recuperación, conserva el volumen
-de recuperación y el registro pendiente e informa del error. Guárdalos junto
-con los registros sin secretos; no borres volúmenes ni el registro pendiente,
-ni repitas la sustitución a ciegas. En la siguiente ejecución, el script comprueba
-si quedó una restauración interrumpida e intenta recuperarla antes de continuar.
-Crear correctamente un archivo no demuestra por sí solo que puedas recuperarlo.
+> [!WARNING]
+> Si falla la sustitución o el arranque posterior, el script intenta recuperar
+> el estado guardado. Si no puede terminar esa recuperación, conserva el volumen
+> de recuperación y el registro pendiente e informa del error. Guárdalos junto
+> con los registros sin secretos; no borres volúmenes ni el registro pendiente,
+> ni repitas la sustitución a ciegas. En la siguiente ejecución, el script comprueba
+> si quedó una restauración interrumpida e intenta recuperarla antes de continuar.
+> Crear correctamente un archivo no demuestra por sí solo que puedas recuperarlo.
 
 ## Otras formas de acceso
 
@@ -507,7 +522,8 @@ la confianza correspondiente del navegador o sistema. Para conflictos de puertos
 usa `CADDY_HTTP_HOST_PORT` / `CADDY_HTTPS_HOST_PORT`. No se admite publicación
 directa mediante `NOVNC_BIND`/`NOVNC_HOST_PORT`.
 
-El acceso remoto exige administrar dominio, cortafuegos y certificados:
+> [!WARNING]
+> El acceso remoto requiere administrar el dominio, el cortafuegos y los certificados.
 
 1. Elige una `BASIC_AUTH_PASSWORD` robusta y exclusiva; conserva la protección
    por sesiones y fail2ban.
@@ -584,7 +600,7 @@ with open(sys.argv[1], "w") as target:
         "tor-proxy": {"platform": "linux/arm64"}
     }}, target)
 PY
-  DISPLAY="${DISPLAY:-:0}" docker compose -f docker-compose.yml -f docker-compose.gui.yml -f "$MAC_PLATFORM_FILE" build electron-cash || exit 1
+  DISPLAY="${DISPLAY:-:0}" docker compose -f docker-compose.yml -f docker-compose.gui.yml -f "$MAC_PLATFORM_FILE" build --pull --no-cache electron-cash || exit 1
   ECD_PLATFORM_OVERRIDE="$MAC_PLATFORM_FILE" bash scripts/mac-gui.sh
 )
 ```
@@ -603,10 +619,10 @@ por SSH para mantenimiento.
 **Ledger.** Utiliza únicamente Docker Engine nativo de Linux, el archivo de GUI
 y `docker-compose.hw.yml`. Define `HW_USB_GID` con el grupo propietario del nodo
 USB de Ledger en el host y prepara los permisos necesarios del dispositivo;
-consulta [validación de plataformas](platform-validation.md#ledger--native-linux).
+consulta la [validación de plataformas](platform-validation.md#ledger--native-linux).
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.gui.yml -f docker-compose.hw.yml build electron-cash
+docker compose -f docker-compose.yml -f docker-compose.gui.yml -f docker-compose.hw.yml build --pull --no-cache electron-cash
 docker compose -f docker-compose.yml -f docker-compose.gui.yml -f docker-compose.hw.yml up -d
 ```
 
@@ -630,11 +646,11 @@ docker compose -f docker-compose.yml -f docker-compose.headless.yml up -d --wait
 docker compose -f docker-compose.yml -f docker-compose.headless.yml exec --user 10001:10001 electron-cash /opt/electroncash-venv/bin/electron-cash daemon status
 ```
 
-Para otra red, añade su opción CLI, como `--chipnet`, antes de `daemon status`.
+Para una red distinta de `mainnet`, añade su opción CLI, como `--chipnet`, antes de `daemon status`.
 No se ejecutan Xvfb/Openbox/RFB/websockify. La configuración base sigue exigiendo
 `BASIC_AUTH_PASSWORD` para resolver Compose, aunque no se inicien los servicios
 web. Las carteras reales cifradas requieren carga y desbloqueo por el operador;
-`WALLET_AUTO_CREATE` es una función de pruebas desechables solo en Chipnet,
+`WALLET_AUTO_CREATE` es una función de pruebas desechables solo en `chipnet`,
 no una forma de preparar una cartera real. Espera a que esté listo antes de
 usar la CLI: los comandos prematuros pueden escribir configuración de Electron
 Cash mientras se inicializa. Las comprobaciones de inicio y salud utilizan
@@ -658,29 +674,60 @@ con la misma lista completa de archivos.
 
 ## Diagnóstico y actualización
 
+Las nuevas compilaciones descargan la imagen base actual de Ubuntu 24.04
+y utilizan repositorios firmados de Ubuntu. Las revisiones de paquetes del sistema pueden cambiar con las
+actualizaciones de seguridad, por lo que dos imágenes no tienen por qué ser
+idénticas byte a byte. Las fuentes críticas de la aplicación y las dependencias
+Python directas siguen fijadas y verificadas; revisa el inventario de paquetes
+y los resultados de seguridad de cada compilación antes de usarla.
+
+La [política de seguridad](../SECURITY.md) describe la supervisión de actualizaciones y sus límites.
+Los avisos requieren revisión humana antes de cambiar fuentes o digests fijados.
+
+Si el límite anónimo de la API de GitLab bloquea la revisión de seguridad, quien
+ya tenga `glab` autenticado en GitLab puede ejecutar opcionalmente el gate con su
+token existente en el entorno del comando. Desactiva antes el rastreo de shell y
+no guardes el token en `.env`, registros ni informes:
+
+```bash
+GITLAB_TOKEN="$(glab config get token --host gitlab.com)" ./scripts/ci.sh gate
+```
+
+La autenticación es opcional y no sustituye la revisión requerida de fuentes ni
+la revisión humana de seguridad.
+
 ### Actualizar conservando las carteras
 
 1. Haz una copia cifrada y comprueba la recuperación antes de actualizar.
 2. Obtén la versión revisada que vas a usar. Compara el nuevo `.env.example`
    con tu `.env` sin sobrescribir secretos; revisa versiones, hashes e imágenes.
-   Inspecciona Compose resuelto localmente y oculta secretos antes de compartirlo.
+   Revisa localmente la configuración efectiva de Docker Compose y oculta los secretos antes de compartirla.
 3. Termina las operaciones pendientes y detén la instalación con
    `docker compose stop`, usando su lista completa de archivos. Conserva `.env`,
    los datos de cartera y los volúmenes persistentes. Vuelve
-   a compilar y recrear con exactamente el **mismo proyecto Compose y los mismos
+   a compilar y a crear los contenedores con exactamente el **mismo proyecto Compose y los mismos
    archivos de modalidad**. Para la modalidad predeterminada:
 
    ```bash
    docker compose --env-file .env config --images
-   docker compose build --pull
+   docker compose build --pull --no-cache
    docker compose up -d
    ```
 
 4. Abre la cartera, comprueba red y datos y vuelve a autenticarte si hace falta.
 
+Para actualizar de v1.0 a v1.0.1, conserva `.env`, el proyecto Compose y los
+volúmenes persistentes. Compara `EC_VERSION`, `EC_COMMIT` y `EC_ARCHIVE_SHA256`,
+`NOVNC_VERSION`, `NOVNC_COMMIT` y `NOVNC_ARCHIVE_SHA256`, y cada pareja
+`CADDY_VERSION`/`CADDY_ARCHIVE_SHA256` y `TOR_VERSION`/`TOR_SOURCE_SHA256`
+con el `.env.example` revisado; actualiza juntas las referencias correspondientes
+antes de compilar. Guarda una copia cifrada independiente y el código y los
+ajustes revisados anteriores para recuperación o reversión. No borres volúmenes.
+Tras actualizar o revertir, comprueba el arranque, la red y los datos de cartera.
+
 La actualización admitida v0.4 → v1.0 **no requiere convertir archivos de cartera**.
 Se conservan las preferencias de plugins/Fusion y el marcador de propiedad;
-no hay una versión intermedia. Los cambios de entorno se aplican al recrear.
+no hay una versión intermedia. Los cambios de entorno se aplican al volver a crear los contenedores.
 Al pasar de la autenticación web en memoria hay que cargar el cliente nuevo
 y acceder una vez: las sesiones que solo estaban en memoria no se pueden recuperar.
 Nunca uses `down --volumes` para actualizar.
@@ -693,23 +740,23 @@ de modalidad de tu instalación. Comparte solo registros sin secretos, nunca
 
 | Síntoma | Primera comprobación y siguiente paso sin borrar datos |
 |---|---|
-| Contraseña rechazada o acceso denegado | Comprueba el nombre del host, la cookie, la caducidad y el escape de contraseña en `.env` (`$$`). Tras cambiar ajustes, recrea con `up -d` y accede de nuevo. Un 403 puede indicar un problema de origen, no una contraseña incorrecta. |
+| Contraseña rechazada o acceso denegado | Comprueba el nombre del host, la cookie, la caducidad y el escape de contraseña en `.env` (`$$`). Tras cambiar ajustes, vuelve a crear los contenedores con `up -d` y accede de nuevo. Un 403 puede indicar un problema de origen, no una contraseña incorrecta. |
 | La página no conecta | Revisa que los servicios estén listos y el puerto HTTP elegido. Cambia los puertos del acceso web si hay conflicto; no publiques noVNC directamente. |
 | Mensaje de sesión terminada o escritorio vacío | Si terminó la última ventana o asistente, usa `up -d` y deja abierta la pestaña. Si no, revisa los registros de cartera por fallos o errores de inicio; no borres datos. |
 | Tor está listo, pero la cartera no conecta | Revisa sus registros y la conexión con la red y servidores externos. Un SOCKS local listo no prueba acceso a Internet. Nunca compartas semillas para diagnosticarlo. |
-| Cartera vacía o red equivocada | Comprueba `NETWORK` y variables heredadas de la shell; selecciona la red correcta y recrea antes de plantearte restaurar. Cada red tiene datos separados. |
+| Cartera vacía o red equivocada | Comprueba `NETWORK` y variables heredadas de la shell; selecciona la red correcta y vuelve a crear los contenedores antes de plantearte restaurar. Cada red tiene datos separados. |
 | Falla la copia o restauración | Comprueba volumen, red, modalidad, ruta del archivo y solicitudes de contraseña. Conserva cualquier registro y volumen de recuperación pendiente; atiende al resultado de la recuperación, no borres volúmenes. |
-| No aparece la ventana nativa | En Linux comprueba `DISPLAY`, Xauthority y X11/XWayland local. En macOS revisa Docker Desktop, XQuartz y la salida del script; consulta la referencia de plataformas, sin recurrir a `xhost +` ni desactivar seccomp. |
-| Fallan la distribución o los atajos del teclado | Activa el campo, utiliza teclas adicionales o entrada virtual de noVNC, o elige la modalidad nativa; consulta [teclado del navegador](#teclado-del-navegador). |
-| Valor inválido de idioma, tema, Fusion o red | Corrige `.env` y recrea. El inicio rechaza valores inválidos en lugar de elegir otros sin avisar. |
+| No aparece la ventana nativa | En Linux comprueba `DISPLAY`, Xauthority y X11/XWayland local. En macOS revisa Docker Desktop, XQuartz y la salida del script; consulta la [validación de plataformas](platform-validation.md), sin recurrir a `xhost +` ni desactivar seccomp. |
+| Fallan la distribución o los atajos del teclado | Activa el campo, utiliza teclas adicionales o entrada virtual de noVNC, o elige la modalidad nativa; consulta el [teclado del navegador](#teclado-del-navegador). |
+| Valor inválido de idioma, tema, Fusion o red | Corrige `.env` y vuelve a crear los contenedores. El inicio rechaza valores inválidos en lugar de elegir otros sin avisar. |
 
 ### Restablecer solo la autenticación web
 
 Este paso avanzado sirve cuando has identificado un problema en el almacenamiento
 de sesiones. Si está corrupto, no se puede leer o escribir o su formato no es
 compatible, la autenticación deniega el acceso en lugar de sustituirlo o pasar
-a memoria. Los datos de cartera son independientes. Consulta
-[Seguridad](../SECURITY.md#web-access-and-recovery-controls).
+a memoria. Los datos de cartera son independientes. Consulta los
+[controles de acceso web y recuperación](../SECURITY.md#web-access-and-recovery-controls).
 
 En una shell POSIX con Python 3 en el host, averigua e inspecciona el volumen
 **exacto** de autenticación de esta instalación. Detén y elimina sus contenedores
@@ -722,31 +769,31 @@ docker volume inspect "$AUTH_VOLUME"
 ```
 
 Comprueba que el nombre inspeccionado corresponde exclusivamente a la
-autenticación de esta instalación. Solo entonces elimina ese volumen y recrea:
+autenticación de esta instalación. Solo entonces elimina ese volumen y vuelve a crear los contenedores:
 
 ```bash
 docker volume rm "$AUTH_VOLUME"
 docker compose up -d
 ```
 
-Las sesiones antiguas necesitarán un nuevo acceso. No elimines volúmenes de
+Tendrás que volver a iniciar sesión. No elimines volúmenes de
 cartera/Tor ni uses `down --volumes`. No incluyas bases de autenticación en
 registros ni paquetes compartidos.
 
 ## Probar sin fondos
 
 Explora el escritorio del navegador con una copia del código separada y
-desechable y una cartera Chipnet nueva, sin fondos. Nunca importes una cartera
+desechable y una cartera `chipnet` nueva, sin fondos. Nunca importes una cartera
 real, semilla o claves privadas; no envíes fondos ni publiques una dirección
 para recibirlos.
 
-1. Sigue los [requisitos](#elegir-la-instalación). **Antes de compilar o iniciar**,
+1. Sigue los [requisitos](#elegir-el-tipo-de-instalación). **Antes de compilar o iniciar**,
    crea `.env` solo si no existe en la copia desechable y define una
    `BASIC_AUTH_PASSWORD` exclusiva (`$$` para `$` literal), `NETWORK=chipnet`,
    `ECD_WALLET_VOLUME=ecd-v1-demo-wallet` y `ECD_TOR_VOLUME=ecd-v1-demo-tor`.
    Conserva `MODE=novnc`, `USE_TOR=true`, `CASHFUSION_AUTO_FUSE=false`,
-   `WALLET_AUTO_CREATE=false` y `JSONRPC_ENABLED=false`. Usa solo el archivo
-   Compose base, sin los de modalidad nativa/RPC.
+   `WALLET_AUTO_CREATE=false` y `JSONRPC_ENABLED=false`. Usa solo la configuración base de Docker Compose,
+   sin los archivos adicionales de las modalidades nativa o RPC.
 2. Conserva `CADDY_EDGE_BIND=127.0.0.1` y `CADDY_SITE_ADDRESS=localhost`. Elige
    puertos libres, por ejemplo `CADDY_HTTP_HOST_PORT=18080` y
    `CADDY_HTTPS_HOST_PORT=18443`. Asigna a las cinco imágenes etiquetas locales
@@ -757,20 +804,20 @@ para recibirlos.
    y puertos están libres; cambia nombres y puertos si están ocupados. Usa una
    shell sin ajustes heredados de Compose o ejecución: sus variables prevalecen
    sobre `.env`. Inspecciona el modelo resuelto localmente (contiene la contraseña;
-   no lo compartas). Confirma Chipnet, puertos locales y solo recursos desechables:
+   no lo compartas). Confirma `chipnet`, puertos locales y solo recursos desechables:
 
 ```bash
 docker compose --env-file .env -f docker-compose.yml -p ecd-v1-demo config
-docker compose --env-file .env -f docker-compose.yml -p ecd-v1-demo build --pull
+docker compose --env-file .env -f docker-compose.yml -p ecd-v1-demo build --pull --no-cache
 docker compose --env-file .env -f docker-compose.yml -p ecd-v1-demo up -d
 ```
 
 Abre `http://127.0.0.1:18080/` (ajusta el puerto si elegiste otro), accede y
-crea la cartera Chipnet nueva de forma interactiva. Prueba teclado, idioma,
+crea la cartera `chipnet` nueva de forma interactiva. Prueba teclado, idioma,
 tema y cierre y reapertura de la aplicación. Para reiniciar o recrear, repite
 el mismo comando `up -d` con el alcance explícito anterior. Mantén semillas y
 contraseñas privadas. Los servicios externos de prueba pueden no estar disponibles;
-ver ajustes de CashFusion no demuestra una fusión en Chipnet y **este ensayo
+ver ajustes de CashFusion no demuestra una fusión en `chipnet` y **este ensayo
 no debe iniciar ninguna ronda**.
 
 Detén con `docker compose --env-file .env -f docker-compose.yml -p ecd-v1-demo down`.
@@ -782,7 +829,7 @@ Nunca apliques esta limpieza a recursos de carteras reales ni uses Docker prune 
 ## Opciones técnicas y límites
 
 Consulta esta sección cuando necesites precisar un ajuste o el funcionamiento
-de las sesiones. Para el uso habitual bastan los ajustes del inicio rápido.
+de las sesiones. Para el uso habitual bastan los ajustes del [inicio rápido](#instalación-y-primer-inicio).
 
 ### Teclado del navegador
 
@@ -805,23 +852,23 @@ corresponden a las modalidades nativa o headless.
 
 ### Redes y ciclo de vida
 
-`NETWORK=mainnet` es el valor predeterminado para BCH real. Electron Cash 4.4.6
+`NETWORK=mainnet` es el valor predeterminado para BCH real. Electron Cash 4.4.7
 admite exactamente `mainnet`, `testnet`, `testnet4`, `scalenet`, `chipnet` y
 `regtest`; un valor vacío o desconocido impide arrancar. Define `NETWORK` en
-`.env` y recrea. Para seleccionarla temporalmente, solo en Bash:
+`.env` y vuelve a crear los contenedores. Para seleccionarla temporalmente, solo en Bash:
 
 ```bash
 NETWORK=chipnet docker compose up -d
 ```
 
 Repite la selección al operar después, o guárdala en `.env` para evitar volver
-por accidente a mainnet. Mainnet usa la raíz del volumen; las otras redes tienen
+por accidente a `mainnet`. La red `mainnet` usa la raíz del volumen; las otras redes tienen
 subdirectorios separados para carteras, configuración y plugins externos.
 Los archivos adicionales de Compose eligen funciones, no redes. Elimina los
 antiguos `CHIPNET=true` y `TESTNET4=true`; no cambies red, rutas de cartera ni
 idioma mediante `ELECTRONCASH_ARGS` (usa `EC_LANGUAGE` para configuraciones nuevas
 y Preferencias de Electron Cash para configuraciones existentes).
-Los servidores de prueba pueden no estar disponibles. Regtest necesita un
+Los servidores de prueba pueden no estar disponibles. La red `regtest` necesita un
 servidor Electrum compatible y accesible; la instalación no incluye un nodo BCH completo.
 
 ### Referencia de sesiones web
@@ -829,16 +876,19 @@ servidor Electrum compatible y accesible; la instalación no incluye un nodo BCH
 - `BASIC_AUTH_PASSWORD` no puede estar vacía, superar 256 caracteres, contener
   saltos de línea, retornos de carro o NUL, ni empezar por `CHANGE_ME`.
   Son límites de aceptación, no una comprobación de robustez de la contraseña.
-- La cookie temporal no tiene Max-Age/Expires; su sesión de servidor caduca
-  30 minutos después del acceso. La recordada tiene Max-Age y un plazo de
-  servidor de 30 días. Ni la actividad ni las consultas pasivas renuevan el plazo.
-- La aplicación no guarda la contraseña web en localStorage, sessionStorage
-  ni URLs. Utiliza una cookie HTTP HttpOnly, SameSite=Strict y Secure bajo HTTPS.
+- La cookie temporal no tiene `Max-Age` ni `Expires`; su sesión de servidor caduca
+  tras 30 minutos de inactividad, con un límite absoluto de 24 horas desde el
+  acceso. La interacción con el escritorio reinicia el contador de inactividad.
+  Las consultas pasivas no lo hacen. La cookie de una sesión recordada incluye
+  `Max-Age` y el servidor fija un plazo de 30 días.
+- La aplicación no guarda la contraseña web en `localStorage`, `sessionStorage`
+  ni URLs. Utiliza una cookie HTTP `HttpOnly`, `SameSite=Strict` y `Secure` bajo HTTPS.
   Se permite el autocompletado del gestor de contraseñas; esto no significa que
   el navegador no conserve credenciales o rastros de uso.
 - Las sesiones sobreviven a reinicios, recreaciones y down/up solo si se
   conservan la cookie, el volumen de autenticación y el plazo original.
-  Recrear con la misma contraseña las mantiene. Cambiarla y recrear las revoca;
+  Al volver a crear los contenedores, las sesiones se conservan si la contraseña
+  es la misma y se revocan si ha cambiado;
   volver a la antigua no recupera las sesiones anteriores.
 - Visitar `/` revoca una sesión temporal; una recordada válida redirige al
   escritorio. Un POST del mismo origen a `/auth/logout` revoca cualquiera de
@@ -848,8 +898,8 @@ servidor Electrum compatible y accesible; la instalación no incluye un nodo BCH
 - Eliminar carteras, hacer copias o restaurarlas no copia ni restablece las
   sesiones web. El servidor guarda el hash de cada token opaco de sesión,
   no el token reutilizable. Los detalles de SQLite, generaciones
-  de credenciales y límites ante intrusiones están en
-  [Seguridad](../SECURITY.md#web-access-and-recovery-controls).
+  de credenciales y límites ante intrusiones están en la sección de
+  [controles de acceso web y recuperación](../SECURITY.md#web-access-and-recovery-controls).
 
 ### Procedencia de los plugins
 
@@ -904,9 +954,9 @@ y automáticas:
   los reintentos comprueban de nuevo la transacción final, sin una base de
   gastos compartida. Las preferencias guardadas no pueden desactivarlos.
 - Ambos valores deben ser enteros entre 0 y 2.100.000.000.000.000. Un valor
-  vacío, negativo, fraccionario, mal formado o mayor impide arrancar. Recrea
-  tras editar `.env`. Son controles de la instalación vinculados por hash a
-  Electron Cash 4.4.6, no preferencias de la aplicación original.
+  vacío, negativo, fraccionario, mal formado o mayor impide arrancar. Vuelve a crear
+  los contenedores tras editar `.env`. Son controles de la instalación vinculados por hash a
+  Electron Cash 4.4.7, no preferencias de la aplicación original.
   `CASHFUSION_TARGET` no se admite; utiliza los selectores count/size/fraction.
 
 ### Imágenes, almacenamiento y límites de seguridad
@@ -938,8 +988,8 @@ leer los datos de cartera. Sigue abierto el aviso **CVE-2024-23342** de `ecdsa`:
 las operaciones privadas requieren el componente nativo BCH secp256k1
 verificado; no se afirma que la vulnerabilidad original esté corregida.
 
-Consulta [Seguridad](../SECURITY.md) y [validación de plataformas](platform-validation.md)
+Consulta la [política de seguridad](../SECURITY.md) y la [validación de plataformas](platform-validation.md)
 para los límites detallados y el alcance observado. Los comandos y evidencias
-de validación de mantenimiento están en [la sección de validación del README](../README.md#validation);
+de validación de mantenimiento están en [la sección de validación del README](../README-ES.md#validación);
 las comprobaciones sintéticas no certifican todos los equipos macOS, modelos
 de hardware, arquitecturas o instalaciones públicas.

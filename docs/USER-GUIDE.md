@@ -1,41 +1,37 @@
-# Electron Cash Docker v1.0 — User guide
-
-[Español](USER-GUIDE-ES.md) · [README](../README.md) · [Security](../SECURITY.md)
+# Electron Cash Docker — User guide
 
 ## What is Electron Cash Docker?
 
-Electron Cash Docker (ECD) lets you run the Electron Cash 4.4.6 Bitcoin Cash
+Electron Cash Docker (ECD) lets you run the Electron Cash 4.4.7 Bitcoin Cash
 (BCH) wallet on a computer you control. You can create or recover a wallet,
 receive BCH, and review and send payments. Docker packages the application and
 its dependencies; Docker Compose builds and starts the services together.
 
 ECD is for people comfortable installing Docker, editing a settings file and
-running terminal commands who want a reproducible wallet installation. The
+running terminal commands who want a consistent wallet installation. The
 usual route is **your browser on the same computer**. It displays the real
 Electron Cash desktop through noVNC; your wallet runs in the container, not in
 the browser. Native desktop windows and automation are optional routes.
 
-Your wallet data persists in a Docker volume, but that volume is **not a backup**.
-Keep your recovery seed offline and make separate encrypted backups. The web
-login password, wallet encryption password and backup password protect different
-things. Docker does not protect your wallet against a compromised host or a
-Docker administrator. Tor and manual CashFusion are available, without an
-anonymity guarantee.
+> [!IMPORTANT]
+> Your wallet data persists in a Docker volume, but that volume is **not a backup**.
+> Keep your recovery seed offline and make separate encrypted backups. The web
+> login password, wallet encryption password and backup password protect different
+> things. Docker does not protect your wallet against a compromised host or a
+> Docker administrator. Tor and manual CashFusion are available, without an
+> anonymity guarantee.
 
-This guide describes the **v1.0 release candidate**. Local preparation does not
-mean it has been published: a public clone may not contain the candidate changes.
-See the [release notes](../CHANGELOG.md#v10) and use the matching reviewed source
-tree or bundle when working with the candidate.
+This guide describes v1.0.1. See the [changelog](../CHANGELOG.md) for version history.
 
-### Find your task
+### Table of contents
 
 - [Choose your setup](#choose-your-setup)
-- [Install, log in and create your first wallet](#install-and-first-start)
+- [Install, log in and create your first wallet](#installation-and-first-launch)
 - [Daily use and closing](#daily-use-and-closing)
 - [Preferences, privacy and plugins](#preferences-privacy-and-plugins)
 - [Backup, restore and recovery](#backup-restore-and-recovery)
 - [Other access modes](#other-access-modes)
-- [Upgrade and troubleshooting](#troubleshooting-and-upgrade)
+- [Troubleshooting and upgrade](#troubleshooting-and-upgrade)
 - [Try it without funds](#try-it-without-funds)
 - [Technical options and limits](#technical-options-and-limits)
 
@@ -48,7 +44,7 @@ when you need its capabilities. A remote browser needs explicitly configured HTT
 
 | Your environment or task | Route |
 |---|---|
-| Linux, macOS or Windows with Docker available | Local browser, the quick start below |
+| Linux, macOS or Windows with Docker available | Local browser. Follow the [quick start](#installation-and-first-launch). |
 | Linux desktop with X11/XWayland | [Native window](#native-gui-and-ledger) with the GUI Compose file |
 | macOS desktop | [Native window](#native-gui-and-ledger) with Docker Desktop and XQuartz |
 | Windows desktop | Browser route; no supported native Windows window mode |
@@ -56,14 +52,17 @@ when you need its capabilities. A remote browser needs explicitly configured HTT
 | Automation without a window | [Headless daemon](#headless-and-rpc); JSON-RPC is a separate opt-in |
 | Browser on another computer | [Protected remote access](#local-and-protected-remote-access) |
 
-You need Docker Engine 20.10+ and Compose 2.24+ (additional Compose files use
-`!reset`), at least 2 GiB of available memory and roughly 2 GiB for images.
-Allow extra space and memory for fresh builds; download and build time varies.
+Docker Engine 20.10 or later is required. The build configuration requires
+Docker Compose 2.27 or later.
+
+Validation with Compose 2.27.0 covers Caddy builds and startup with prebuilt images. Compose 5.3.1 resolved the current configuration (additional Compose files use
+`!reset`). Memory and disk needs vary by platform and workload; allow extra
+resources for fresh builds. Download and build time varies.
 Docker Desktop supplies the Docker environment for the documented macOS route
 and the Windows browser route using Linux containers. XQuartz is only needed
 for the macOS native window, not for the browser.
 
-Run commands from the repository root. The quick start uses a POSIX terminal
+Run commands from the repository root. The [quick start](#installation-and-first-launch) uses a POSIX terminal
 on Linux/macOS; on Windows, use PowerShell and its copy command below, or a
 WSL/Git Bash terminal with Docker accessible. Docker commands without shell
 assignments work in either terminal. Linux scripts still need their documented
@@ -71,24 +70,22 @@ Linux environment; having Bash on Windows does not make every Linux mode support
 
 Keep the same Compose project and additional files (also called overlays) for
 start, stop, backup and upgrade. If you want to explore before creating a real
-wallet, use the [separate Chipnet trial](#try-it-without-funds).
+wallet, use the [isolated `chipnet` trial](#try-it-without-funds).
 
-## Install and first start
+## Installation and first launch
 
-This starts the local browser mode on **mainnet**, the network for real BCH.
-For a trial, follow the isolated Chipnet instructions instead of changing this
-installation into a demo.
+> [!NOTE]
+> These steps start the local browser interface on **`mainnet`**, the network for real BCH.
+> For a trial, follow the isolated `chipnet` instructions instead of changing this
+> installation into a demo.
 
 1. Obtain the source for the version you intend to run. With Git installed,
    these commands download the public repository and enter its root directory:
 
    ```bash
-   git clone https://gitlab.com/bchforge/electron-cash-docker
+   git clone https://github.com/bchforge/electron-cash-docker
    cd electron-cash-docker
    ```
-
-   For an unpublished candidate, open the supplied reviewed tree instead. The
-   clone command alone does not install v1.0 candidate changes.
 
 2. Create `.env`, your local settings file. **Skip this step if it already exists**
    so you do not overwrite your settings. In a Linux/macOS POSIX terminal:
@@ -124,7 +121,7 @@ installation into a demo.
 4. Build and start (these Docker commands also work in PowerShell):
 
    ```bash
-   docker compose build --pull
+   docker compose build --pull --no-cache
    docker compose up -d
    docker compose ps
    ```
@@ -159,7 +156,7 @@ wallet a name you will recognise, then choose the appropriate route:
   assistant for that wallet type. If you used a seed extension/derivation
   passphrase, preserve and enter it too; it is not the wallet encryption password.
   A `.ecd.gpg` archive is a different recovery route:
-  follow [Restore an archive](#restore-an-archive).
+  follow the [archive restoration instructions](#restore-an-archive).
 
 Set a wallet encryption password before using meaningful funds and finish the
 assistant. Check the network and connection status before using the wallet.
@@ -189,7 +186,7 @@ recovery material.
 **To receive:** open the intended wallet in Electron Cash and use its Receive
 view to obtain a receiving address. Check that you are on the intended network,
 then share the address or its QR code with the sender. Watch the transaction
-history for arrival and confirmations. A test-network address is not a mainnet
+history for arrival and confirmations. A test-network address is not a `mainnet`
 payment destination.
 
 **To send:** use Electron Cash's Send view, enter the recipient's BCH address
@@ -206,14 +203,17 @@ keys or signing device, not just an address or public key.
 The default Docker volume is `bchforge-electron-cash-data`: Docker-managed
 storage mounted at `/home/electroncash/.electron-cash`. Wallet files and
 configuration survive container restart, recreation and `docker compose down`.
-**A persistent volume is not a backup. Never use `down --volumes` on real data.**
+
+> [!WARNING]
+> A persistent volume is not a backup. Never use `down --volumes` on real data.
+
 Use the same volume and project when returning to your wallet.
 
 ### End and restart a browser GUI session
 
 Closing a browser tab disconnects that browser; it does not close the wallet.
-In Electron Cash 4.4.6, **File > Quit / Ctrl+Q closes the current wallet window**.
-Closing a window keeps its wallet file. **File > Delete** removes the selected
+In Electron Cash 4.4.7, **File → Quit** or **Ctrl+Q** closes the current wallet window.
+Closing a window keeps its wallet file. **File → Delete…** removes the selected
 wallet file after Electron Cash's confirmation/password checks and completion
 dialog; it is not a way to close a window. Cancellation or failed deletion
 does not itself end the session.
@@ -260,15 +260,20 @@ automatic restart.
 
 The browser keeps an HTTP session cookie; the server keeps the session record
 separately from your wallet. Without **Remember this session**, access expires
-**30 minutes after login**. With it, access can last up to **30 days**. Using the
-wallet does not extend either deadline. Closing the tab, closing Electron Cash
+**after 30 minutes without desktop interaction**, up to a maximum of **24 hours**
+after login. With it, access lasts up to **30 days** from login.
+
+Mouse and keyboard activity on the desktop resets the inactivity timer.
+Background checks do not.
+Activity is reported at most once every 10 seconds, so expiry can occur up to
+10 seconds before 30 minutes have elapsed since the last interaction. Closing the tab, closing Electron Cash
 or stopping containers does not itself revoke the web session.
 
 For a temporary session, returning to the site's root address `/` clears that
 session and shows the login form. A valid remembered session instead returns to
 the desktop. The logout endpoint and other expiry/revocation rules are in the
 [session reference](#web-session-reference). Changing the web password and
-recreating invalidates previous sessions. Wallet backups do not include web
+recreating the containers invalidates previous sessions. Wallet backups do not include web
 sessions. Do not rely on closing a browser to remove a cookie: some browsers
 restore session cookies when reopened.
 
@@ -287,24 +292,24 @@ against a compromised computer.
 
 Electron Cash starts in English by default (`EC_LANGUAGE=en_US`). For a **new
 configuration**, set `EC_LANGUAGE` in `.env` to any locale supported by the pinned
-Electron Cash version. All 38 official EC 4.4.6 locale codes are supported;
+Electron Cash version. All 38 official EC 4.4.7 locale codes are supported;
 an empty value (`EC_LANGUAGE=`) selects System.
 Only invalid codes stop startup before wallet initialization. Existing configs
 keep their saved Settings choice, including System or a historical unset key.
 Select another language in Electron Cash Settings; changes survive restarts and
 the ECD login reflects them on reload without restarting the container. Regional
-variants and RTL are supported; documentation is provided only in EN/ES.
+variants and RTL are supported; the README and user guide are available in eight languages.
 `DARK_MODE=true` selects the native dark theme; missing, empty or `false`
 selects light, including clearing a saved dark preference. The parser ignores
 surrounding whitespace and letter case; values other than true/false are rejected.
 
-After editing `.env`, recreate with `docker compose up -d`, using the same
+After editing `.env`, recreate the containers with `docker compose up -d`, using the same
 additional Compose files if applicable. A mere `restart` keeps the old
 container environment. Language seeds only new configs, including native windows
 and headless mode; theme applies at every launch and overrides the saved theme.
 GUI theme changes can last for the current session. These options do not change
 `LANG`, `LC_ALL`, `LANGUAGE` or noVNC's controls; headless has no GUI. The login
-page follows the configured language; see [locale resolution and fallback](../README.md#configuration-and-upgrades).
+page follows the configured language; see [language settings](../README.md#language).
 
 ### Tor and CashFusion
 
@@ -323,7 +328,7 @@ and available with `CASHFUSION_ENABLED=true`, while
 Begin with the GUI's manual controls; encrypted wallets still need their normal
 unlocking. Set `CASHFUSION_ENABLED=false` to disable the plugin.
 No server, eligible coin, completed round or anonymity is guaranteed. Test-network
-fusion services may be absent; the Chipnet trial below must not start a round.
+fusion services may be absent; the `chipnet` trial below must not start a round.
 
 Initial wallet preferences fill only missing values: your GUI changes survive
 restart, like language selections but unlike theme selections. The initial profile uses depth 3
@@ -337,10 +342,10 @@ configuration changes.
 
 Keep `NETWORK=mainnet` for real BCH. Other networks store separate wallet and
 configuration data in the volume; switching networks can therefore show a
-different or empty wallet. Set `NETWORK` in `.env`, then recreate with the same
+different or empty wallet. Set `NETWORK` in `.env`, then recreate the containers with the same
 mode files. Back up and restore with the matching network. The
 [network reference](#networks-and-lifecycle) lists supported networks and
-restrictions; the [isolated Chipnet trial](#try-it-without-funds) is the route
+restrictions; the [isolated `chipnet` trial](#try-it-without-funds) is the route
 for practice without funds.
 
 ### Plugins
@@ -461,13 +466,14 @@ archive format, network and hashes; they are not arbitrary wallet-format convert
    check the recovered wallet and metadata in Electron Cash. A wallet
    encryption password may still be required after decrypting the archive.
 
-If replacement or subsequent startup fails, the wrapper attempts to restore
-the saved state. If rollback cannot finish, it preserves the recovery volume
-and pending record and reports failure. Preserve both and sanitized logs;
-do not delete volumes, discard the pending record or blindly repeat replacement.
-The wrapper checks for an interrupted restore on its next invocation and
-attempts recovery before continuing. A successful archive creation alone does
-not prove you can recover it.
+> [!WARNING]
+> If replacement or subsequent startup fails, the wrapper attempts to restore
+> the saved state. If rollback cannot finish, it preserves the recovery volume
+> and pending record and reports failure. Preserve both and sanitized logs;
+> do not delete volumes, discard the pending record or blindly repeat replacement.
+> The wrapper checks for an interrupted restore on its next invocation and
+> attempts recovery before continuing. A successful archive creation alone does
+> not prove you can recover it.
 
 ## Other access modes
 
@@ -486,7 +492,8 @@ Caddy's internal certificate authority and needs appropriate browser/OS trust.
 Use `CADDY_HTTP_HOST_PORT` / `CADDY_HTTPS_HOST_PORT` for host port conflicts.
 There is no supported direct `NOVNC_BIND`/`NOVNC_HOST_PORT` mapping.
 
-Remote access requires domain, firewall and certificate administration:
+> [!WARNING]
+> Remote access requires you to manage the domain, firewall, and certificates.
 
 1. Use a strong unique `BASIC_AUTH_PASSWORD`; keep session protection and fail2ban.
 2. Set `CADDY_SITE_ADDRESS=wallet.example.com` (domain only),
@@ -558,7 +565,7 @@ with open(sys.argv[1], "w") as target:
         "tor-proxy": {"platform": "linux/arm64"}
     }}, target)
 PY
-  DISPLAY="${DISPLAY:-:0}" docker compose -f docker-compose.yml -f docker-compose.gui.yml -f "$MAC_PLATFORM_FILE" build electron-cash || exit 1
+  DISPLAY="${DISPLAY:-:0}" docker compose -f docker-compose.yml -f docker-compose.gui.yml -f "$MAC_PLATFORM_FILE" build --pull --no-cache electron-cash || exit 1
   ECD_PLATFORM_OVERRIDE="$MAC_PLATFORM_FILE" bash scripts/mac-gui.sh
 )
 ```
@@ -578,7 +585,7 @@ node and arrange the required host device permissions; see
 [platform validation](platform-validation.md#ledger--native-linux).
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.gui.yml -f docker-compose.hw.yml build electron-cash
+docker compose -f docker-compose.yml -f docker-compose.gui.yml -f docker-compose.hw.yml build --pull --no-cache electron-cash
 docker compose -f docker-compose.yml -f docker-compose.gui.yml -f docker-compose.hw.yml up -d
 ```
 
@@ -600,11 +607,11 @@ docker compose -f docker-compose.yml -f docker-compose.headless.yml up -d --wait
 docker compose -f docker-compose.yml -f docker-compose.headless.yml exec --user 10001:10001 electron-cash /opt/electroncash-venv/bin/electron-cash daemon status
 ```
 
-For a non-mainnet network add its CLI flag, such as `--chipnet`, before
+For a network other than `mainnet`, add its CLI flag, such as `--chipnet`, before
 `daemon status`. No Xvfb/Openbox/RFB/websockify is started. The base configuration
 still requires `BASIC_AUTH_PASSWORD` for Compose interpolation, although the web
 services do not start. Real encrypted wallets require operator load/unlock;
-`WALLET_AUTO_CREATE` is a disposable Chipnet-only testing facility, not a
+`WALLET_AUTO_CREATE` is a testing feature for disposable wallets on `chipnet` only, not a
 production setup method. Wait for readiness before CLI operations: premature
 commands can write upstream configuration during initialization. Startup and
 health checks themselves use a read-only local daemon ping.
@@ -625,6 +632,28 @@ authority publicly; stop with the same complete file list when finished.
 
 ## Troubleshooting and upgrade
 
+Builds use Ubuntu 24.04 and signed Ubuntu repositories. Fresh builds pull the
+current 24.04 base image.
+Operating-system package revisions can change with security updates, so separate
+builds are not necessarily byte-identical. Critical application sources and
+direct Python dependencies remain pinned and verified; review each build's
+package inventory and security findings before use.
+
+Update monitoring and its limits are described in the [security policy](../SECURITY.md);
+alerts require human review before changing pinned sources or image digests.
+
+If the anonymous GitLab API rate limit blocks the security review, an operator
+who already has `glab` authenticated to GitLab can optionally run the gate with
+its existing token in the command environment. Disable shell tracing first and
+do not place the token in `.env`, logs or reports:
+
+```bash
+GITLAB_TOKEN="$(glab config get token --host gitlab.com)" ./scripts/ci.sh gate
+```
+
+Authentication is optional and does not replace the required source and human
+security review.
+
 ### Upgrade without losing wallet data
 
 1. Make an encrypted backup and verify recovery before upgrading.
@@ -633,16 +662,25 @@ authority publicly; stop with the same complete file list when finished.
    choices. Inspect resolved Compose locally, redacting secrets before sharing.
 3. Finish pending wallet operations and stop the current deployment with
    `docker compose stop`, using its full mode file list. Preserve `.env`, wallet
-   data and persistent volumes. Rebuild/recreate with
+   data and persistent volumes. Rebuild and recreate the containers with
    exactly the **same Compose project and mode files**. For the default mode:
 
    ```bash
    docker compose --env-file .env config --images
-   docker compose build --pull
+   docker compose build --pull --no-cache
    docker compose up -d
    ```
 
 4. Open the wallet, check the network and data, and log in again if required.
+
+For the v1.0 → v1.0.1 update, retain `.env`, the Compose project and
+persistent volumes. Compare `EC_VERSION`, `EC_COMMIT` and `EC_ARCHIVE_SHA256`,
+`NOVNC_VERSION`, `NOVNC_COMMIT` and `NOVNC_ARCHIVE_SHA256`, plus each
+`CADDY_VERSION`/`CADDY_ARCHIVE_SHA256` and `TOR_VERSION`/`TOR_SOURCE_SHA256`
+pair with the reviewed `.env.example`; update matching pins together before
+rebuilding. Save a separate encrypted backup and the previous reviewed source
+and settings so that recovery or rollback can use the earlier version. Do not
+remove volumes. After updating or rolling back, verify startup, network and wallet data.
 
 The supported v0.4 → v1.0 path requires **no wallet-file conversion**. Existing
 plugin/Fusion preferences and the ownership marker remain; no intermediate
@@ -659,22 +697,22 @@ wallet files, authentication databases or credentials.
 
 | Symptom | First check and non-destructive next step |
 |---|---|
-| Login rejected or access denied | Check hostname, cookie/session expiry and `.env` password escaping (`$$`). After changing settings recreate with `up -d`; log in again. A 403 can be an origin-policy error, not a wrong password. |
+| Login rejected or access denied | Check hostname, cookie/session expiry and `.env` password escaping (`$$`). After changing settings, recreate the containers with `up -d`; log in again. A 403 can be an origin-policy error, not a wrong password. |
 | Page cannot connect | Check service readiness and the chosen HTTP port. Change edge host ports for conflicts; do not publish noVNC directly. |
 | Session-ended message or blank desktop | If the last window/assistant ended, use `up -d` and keep the tab open. Otherwise inspect wallet logs for a crash or startup error; do not delete data. |
 | Tor healthy but wallet offline | Check Tor logs and external network/server reachability. Local SOCKS readiness does not prove Internet connectivity. Never share seeds to diagnose it. |
-| Empty wallet or wrong network | Verify `NETWORK` and inherited shell variables; select the intended network and recreate before considering restoration. Other networks have separate state. |
+| Empty wallet or wrong network | Verify `NETWORK` and inherited shell variables; select the intended network and recreate the containers before considering restoration. Other networks have separate state. |
 | Backup or restore fails | Check selected volume/network/mode, archive path and password prompts. Retain any pending recovery record/snapshot; follow the reported rollback result rather than deleting volumes. |
-| Native window does not open | On Linux check `DISPLAY`, Xauthority and local X11/XWayland. On macOS check Docker Desktop, XQuartz and launcher output; use the platform reference, not `xhost +` or disabled seccomp. |
+| Native window does not open | On Linux check `DISPLAY`, Xauthority and local X11/XWayland. On macOS check Docker Desktop, XQuartz and launcher output; use the [platform validation guide](platform-validation.md), not `xhost +` or disabled seccomp. |
 | Keyboard layout or shortcuts fail | Focus the field, use noVNC extra keys/virtual input, or choose native mode; see [browser keyboard](#browser-keyboard). |
-| Invalid language/theme/Fusion/network setting | Correct `.env` and recreate. Startup rejects invalid values rather than silently choosing another setting. |
+| Invalid language/theme/Fusion/network setting | Correct `.env` and recreate the containers. Startup rejects invalid values rather than silently choosing another setting. |
 
 ### Reset only web authentication
 
 Use this advanced recovery step only after identifying a problem with web
 session storage. If it is corrupt, unreadable, unwritable or unsupported,
 authentication refuses access rather than replacing it or falling back to memory.
-Wallet data is separate. See [Security](../SECURITY.md#web-access-and-recovery-controls).
+Wallet data is separate. See [web access and recovery controls](../SECURITY.md#web-access-and-recovery-controls).
 
 In a POSIX shell with host Python 3, resolve and inspect the **exact** auth volume
 for this deployment, stopping/removing its containers without deleting volumes:
@@ -686,20 +724,20 @@ docker volume inspect "$AUTH_VOLUME"
 ```
 
 Verify the inspected name belongs only to this deployment's authentication
-storage. Only then remove that exact volume and recreate:
+storage. Only then remove that exact volume and recreate the containers:
 
 ```bash
 docker volume rm "$AUTH_VOLUME"
 docker compose up -d
 ```
 
-Old sessions will need login. Do not remove wallet/Tor volumes or use
+Users must sign in again. Do not remove wallet/Tor volumes or use
 `down --volumes`. Keep authentication databases out of logs and shared bundles.
 
 ## Try it without funds
 
 Explore the browser desktop with a separate disposable source copy and a new,
-unfunded Chipnet wallet. Never import a real wallet, seed or private keys;
+unfunded `chipnet` wallet. Never import a real wallet, seed or private keys;
 do not send funds or publish a funding address.
 
 1. Follow the [prerequisites](#choose-your-setup). **Before building or starting**,
@@ -718,20 +756,20 @@ do not send funds or publish a funding address.
    volumes, image tags and ports are unused; choose other names/ports if occupied.
    Use a shell without inherited Compose/runtime settings: shell variables
    override `.env`. Inspect the resolved model locally (it includes the password;
-   do not share it). Confirm Chipnet, loopback ports and disposable resources only:
+   do not share it). Confirm `chipnet`, loopback ports and disposable resources only:
 
 ```bash
 docker compose --env-file .env -f docker-compose.yml -p ecd-v1-demo config
-docker compose --env-file .env -f docker-compose.yml -p ecd-v1-demo build --pull
+docker compose --env-file .env -f docker-compose.yml -p ecd-v1-demo build --pull --no-cache
 docker compose --env-file .env -f docker-compose.yml -p ecd-v1-demo up -d
 ```
 
 Open `http://127.0.0.1:18080/` (adjust for your chosen port), log in and create
-the new Chipnet wallet interactively. Try the keyboard, language/theme and
+the new `chipnet` wallet interactively. Try the keyboard, language/theme and
 closing/reopening the application. Repeat the same scoped `up -d` command
 for restart or recreation. Keep seeds and passwords private. External test
 services may be unavailable; inspecting CashFusion settings does not demonstrate
-fusion on Chipnet, and **this trial must not start a round**.
+fusion on `chipnet`, and **this trial must not start a round**.
 
 Stop with `docker compose --env-file .env -f docker-compose.yml -p ecd-v1-demo down`.
 Only after confirming that **every resolved volume belongs exclusively to this
@@ -742,7 +780,7 @@ wallet resources or use global Docker prune.
 ## Technical options and limits
 
 Use this section when you need precise configuration or session behaviour.
-The everyday path needs only the settings in the quick start.
+For everyday use, you only need the settings in the [quick start](#installation-and-first-launch).
 
 ### Browser keyboard
 
@@ -763,9 +801,9 @@ native or headless mode.
 
 ### Networks and lifecycle
 
-`NETWORK=mainnet` is the default for real BCH. Electron Cash 4.4.6 supports
+`NETWORK=mainnet` is the default for real BCH. Electron Cash 4.4.7 supports
 exactly `mainnet`, `testnet`, `testnet4`, `scalenet`, `chipnet` and `regtest`;
-empty/unknown values stop startup. Set `NETWORK` in `.env` and recreate. For
+empty/unknown values stop startup. Set `NETWORK` in `.env` and recreate the containers. For
 a temporary selection in Bash only:
 
 ```bash
@@ -773,13 +811,13 @@ NETWORK=chipnet docker compose up -d
 ```
 
 Repeat that selection for subsequent operations, or save it in `.env` to avoid
-accidentally returning to mainnet. Mainnet uses the volume root; other networks
+accidentally returning to `mainnet`. The `mainnet` network uses the volume root; other networks
 have separate subdirectories for wallets, configuration and external plugin
 state. Additional Compose files choose capabilities, not networks. Remove
 obsolete `CHIPNET=true` and `TESTNET4=true`; do not override networks, wallet paths
 or GUI language through `ELECTRONCASH_ARGS` (use `EC_LANGUAGE` for new configs
 and Electron Cash Settings for existing configs).
-Test servers may be unavailable. Regtest requires a reachable compatible
+Test servers may be unavailable. The `regtest` network requires a reachable compatible
 Electrum server; this deployment does not include a BCH full node.
 
 ### Web session reference
@@ -787,12 +825,13 @@ Electrum server; this deployment does not include a BCH full node.
 - `BASIC_AUTH_PASSWORD` must be non-empty, at most 256 characters, contain no
   newline, carriage return or NUL, and not begin with the placeholder `CHANGE_ME`.
   These are acceptance limits, not a password-strength check.
-- Temporary cookies have no Max-Age/Expires; their server session expires
-  30 minutes after login. Remembered cookies have a Max-Age and server deadline
-  of 30 days. Activity and passive probes do not renew either deadline.
-- The application does not save the login password in localStorage,
-  sessionStorage or URLs. Authentication uses an HttpOnly, SameSite=Strict HTTP
-  cookie, with Secure over HTTPS. Browser password-manager autofill is permitted;
+- Temporary cookies have neither `Max-Age` nor `Expires`; their server session expires
+  after 30 minutes of inactivity, with a 24-hour absolute limit from login.
+  Desktop interaction renews the inactivity deadline; passive probes do not.
+  Remembered cookies have a `Max-Age` and fixed server deadline of 30 days.
+- The application does not save the login password in `localStorage`,
+  `sessionStorage` or URLs. Authentication uses an `HttpOnly`, `SameSite=Strict` HTTP
+  cookie, with `Secure` over HTTPS. Browser password-manager autofill is permitted;
   this is not a promise that your browser stores no credentials or traces.
 - Valid sessions survive restart, recreation and down/up only while the browser
   cookie, dedicated auth volume and original deadline remain. Recreating with
@@ -805,7 +844,7 @@ Electrum server; this deployment does not include a BCH full node.
 - Wallet deletion, backup and restore neither copy nor reset web sessions.
   Server storage keeps a hash of each opaque session token, not the reusable token;
   detailed SQLite, credential-generation and compromise limits are in
-  [Security](../SECURITY.md#web-access-and-recovery-controls).
+  [web access and recovery controls](../SECURITY.md#web-access-and-recovery-controls).
 
 ### Plugin provenance
 
@@ -813,8 +852,8 @@ Electrum server; this deployment does not include a BCH full node.
 hashes and activation. Builds reject hash mismatches and startup rechecks the
 bundled artifacts. There is no open plugin registry or runtime plugin download.
 To change a plugin, review its source, deliberately update the version/hash
-entries and rebuild. Matching hashes identifies the declared files; it does
-not establish that arbitrary plugin code is safe.
+entries and rebuild. Matching hashes confirm the identity of the declared files.
+They do not establish that arbitrary plugin code is safe.
 
 ### CashFusion controls
 
@@ -855,8 +894,8 @@ Separate deployment controls apply to both manual and automatic fusion:
   Limits bind to each fusion object; retries recheck the final transaction,
   without a shared spending database. Stored wallet preferences cannot disable them.
 - Both values must be integers from 0 to 2,100,000,000,000,000. Empty, negative,
-  fractional, malformed or larger values reject startup. Recreate after editing
-  `.env`. These deployment controls are hash-bound to Electron Cash 4.4.6,
+  fractional, malformed or larger values reject startup. Recreate the containers after editing
+  `.env`. These deployment controls are hash-bound to Electron Cash 4.4.7,
   not upstream preferences. `CASHFUSION_TARGET` is unsupported; use the native
   count/size/fraction selectors.
 
@@ -884,7 +923,7 @@ compromised host or Docker administrator can read wallet data. The unpatched
 `ecdsa` advisory **CVE-2024-23342** remains; private operations require the
 verified native BCH secp256k1 backend, not a claim of an upstream fix.
 
-Read [Security](../SECURITY.md) and [platform validation](platform-validation.md)
+Read the [security policy](../SECURITY.md) and [platform validation](platform-validation.md)
 for detailed limits and observed platform boundaries. Maintainer validation
 commands and evidence are in [README's validation section](../README.md#validation);
 synthetic checks do not certify all macOS systems, hardware models, architectures

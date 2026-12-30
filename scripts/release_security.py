@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / 'security/upstream-reviews.json'
 # An intentional catalog change requires reviewing this independent coverage pin.
 # Removing IDs, changing official URLs/kinds or dropping family links cannot bypass CI.
-CATALOG_SHA256 = 'a8176f7699a67295991bc7e955c7083757f8f7dddcc63ce405fd9ed98bfde2cc'
+CATALOG_SHA256 = 'b8e984ea359fe259fc315dbae37ed98b42e2f1912e5c9eabbf79fecaf8ef9654'
 FAMILIES = {'electron_cash', 'cashfusion', 'caddy', 'tor', 'novnc', 'python', 'go',
             'ubuntu', 'alpine', 'go_modules', 'python_dependencies', 'flipstarter', 'ledger'}
 IMAGE_REPORTS = {'electron_cash': 'electron-cash', 'tor': 'tor', 'caddy': 'caddy',
@@ -150,17 +150,23 @@ def fetch_source(source, directory):
     parsed = urlparse(url)
     if parsed.scheme != 'https' or parsed.hostname not in SOURCE_HOSTS or parsed.username:
         raise SecurityFailure('unapproved official source URL')
+    token = (os.environ.get('GITLAB_TOKEN') if source.get('id') == 'flipstarter_releases' and
+             url == 'https://gitlab.com/api/v4/projects/16601778/repository/files/RELEASE-NOTES.md/raw?ref=master' else None)
+    def safe(value):
+        return value.replace(token, '[REDACTED]') if token and isinstance(value, str) else value
     try:
         req = urllib.request.Request(url, headers={'User-Agent': 'Electron-Cash-Docker-local-security-review',
                                                    'Accept': 'application/json, text/plain, */*'})
+        if token:
+            req.add_unredirected_header('PRIVATE-TOKEN', token)
         with urllib.request.urlopen(req, timeout=30) as response:
             final = urlparse(response.url)
             if final.scheme != 'https' or final.hostname not in SOURCE_HOSTS:
                 raise SecurityBlocked('official source redirected outside reviewed authorities')
             raw = response.read(10*1024*1024+1)
             encoding = response.headers.get('Content-Encoding', '')
-            metadata = {'etag': response.headers.get('ETag'), 'last_modified': response.headers.get('Last-Modified')}
-            metadata['final_url'] = response.url
+            metadata = {'etag': safe(response.headers.get('ETag')), 'last_modified': safe(response.headers.get('Last-Modified'))}
+            metadata['final_url'] = safe(response.url)
         if not raw or len(raw) > 10*1024*1024:
             raise SecurityBlocked('official source empty or exceeds bounded review size')
         if encoding == 'gzip':
@@ -170,6 +176,8 @@ def fetch_source(source, directory):
                 raise SecurityBlocked('compressed official source exceeds bounded review size')
         elif encoding not in ('', 'identity'):
             raise SecurityBlocked('unsupported official response encoding')
+        if token and token.encode() in raw:
+            raise SecurityBlocked('official response unexpectedly contains credential material')
         semantic = semantic_source(raw, source.get('kind', 'text'))
         directory.mkdir(parents=True, exist_ok=True)
         (directory / (source['id']+'.raw')).write_bytes(raw)
@@ -183,7 +191,7 @@ def fetch_source(source, directory):
         raise
     except Exception as error:
         receipt = {'source': source['id'], 'url': url, 'checked_at': now().isoformat(),
-                   'status': 'BLOCKED', 'error': str(error)}
+                   'status': 'BLOCKED', 'error': safe(str(error))}
         save(directory / (source['id']+'.json'), receipt)
         return receipt
 
@@ -498,20 +506,20 @@ def inventory(ci, images, ids, report_dir, environment, trivy):
         if actual != {expected}:
             raise SecurityFailure('critical hardware dependency missing or mismatched: '+name)
     for key, image in result['images'].items():
-        if key != 'caddy' and image['os'] != {'Family': 'ubuntu', 'Name': '24.04'}:
+        if image['os'] != {'Family': 'ubuntu', 'Name': '24.04'}:
             # Additional metadata fields are harmless, but a different distro
             # is never silently covered by the Ubuntu review.
             if not image['os'] or image['os'].get('Family') != 'ubuntu' or image['os'].get('Name') != '24.04':
                 raise SecurityBlocked('unreviewed actual runtime distro: '+key)
-    expected_modules = {'github.com/quic-go/quic-go': 'v0.63.0', 'go.opentelemetry.io/otel': 'v1.46.0',
-                        'golang.org/x/crypto': 'v0.57.0', 'golang.org/x/net': 'v0.60.0'}
+    expected_modules = {'github.com/quic-go/quic-go': 'v0.63.0', 'go.opentelemetry.io/otel': 'v1.47.0',
+                        'golang.org/x/crypto': 'v0.62.0', 'golang.org/x/net': 'v0.65.0'}
     for name, expected in expected_modules.items():
         if not any(name in line and expected in line for line in go_info.splitlines()):
             raise SecurityFailure('critical Caddy module drift: '+name)
     values = {'electron_cash': wallet['electron_cash'], 'cashfusion': wallet['electron_cash'],
               'novnc': wallet['novnc'], 'python': wallet['python'], 'caddy': caddy,
               'go': go, 'tor': tor, 'flipstarter': plugin[0]['version'],
-              'ubuntu': '24.04', 'alpine': result['images']['caddy']['os']['Name'],
+              'ubuntu': '24.04', 'alpine': 'not present in runtime images',
               'python_dependencies': 'requirements.txt', 'go_modules': 'Caddy '+caddy,
               'ledger': 'btchip-python 0.1.32 / hidapi 0.14.0.post4'}
     for family, value in values.items():
@@ -523,7 +531,10 @@ def inventory(ci, images, ids, report_dir, environment, trivy):
     result['families']['cashfusion']['runtime_source_sha256'] = wallet['cashfusion_sha256']
     result['families']['flipstarter']['runtime_zip_sha256'] = wallet['flipstarter_sha256']
     result['go_build_info'] = go_info
+    result['build_environment'] = {'caddy_builder': 'ubuntu:24.04 with verified Go 1.26.12 archive',
+        'coverage': 'builder package scan is separate from runtime SBOMs and requires explicit review'}
     result['coverage_limits'] = ['Source-built main Go module may be (devel); Caddy core identity is separately probed.',
+        'The Caddy builder is not covered by runtime image SBOMs; inspect its package scan separately.',
         'noVNC/CashFusion/Tor are not inferred absent from package-scanner results.',
         'OS/Python vendor backports require distro package versions, not upstream microversion comparison.',
         'SBOM describes discovered packages, not arbitrary wallet/user data or an undisclosed-vulnerability guarantee.']

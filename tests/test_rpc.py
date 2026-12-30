@@ -309,7 +309,7 @@ def test_rpc_authentication_and_credential_exposure() -> None:
             )
             with urlopen(request, timeout=5) as response:
                 payload = json.loads(response.read())
-            assert payload["result"]["version"] == "4.4.6"
+            assert payload["result"]["version"] == "4.4.7"
 
             for headers, description in (
                 ({"Content-Type": "application/json"}, "unauthenticated"),

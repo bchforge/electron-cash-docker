@@ -20,7 +20,7 @@ POWERSHELL = ROOT / "scripts" / "backup.ps1"
 DOCKER_HELPER = ROOT / "docker" / "backup.sh"
 TOOL = ROOT / "docker" / "backup_tool.py"
 ELECTRON_CASH_WRAPPER = ROOT / "docker" / "electroncash-wrapper.py"
-ELECTRON_CASH_TEST_IMAGE = os.environ.get("ELECTRON_CASH_TEST_IMAGE", "electron-cash:4.4.6")
+ELECTRON_CASH_TEST_IMAGE = os.environ.get("ELECTRON_CASH_TEST_IMAGE", "electron-cash:4.4.7")
 SHUTDOWN_MARKER = "/tmp/electron-cash-shutdown"
 
 

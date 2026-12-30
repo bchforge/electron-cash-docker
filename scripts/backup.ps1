@@ -43,7 +43,7 @@ foreach ($line in $composeEnvironment) {
     if ($line -match '^([^=]+)=(.*)$') { $composeValues[$Matches[1]] = $Matches[2] }
 }
 $image = if ($env:IMAGE) { $env:IMAGE } elseif ($composeValues["ELECTRON_CASH_IMAGE"]) { $composeValues["ELECTRON_CASH_IMAGE"] } else { $null }
-$ecVersion = if ($env:EC_VERSION) { $env:EC_VERSION } elseif ($composeValues["EC_VERSION"]) { $composeValues["EC_VERSION"] } else { "4.4.6" }
+$ecVersion = if ($env:EC_VERSION) { $env:EC_VERSION } elseif ($composeValues["EC_VERSION"]) { $composeValues["EC_VERSION"] } else { "4.4.7" }
 $walletVolume = if ($env:ECD_WALLET_VOLUME) { $env:ECD_WALLET_VOLUME } elseif ($composeValues["ECD_WALLET_VOLUME"]) { $composeValues["ECD_WALLET_VOLUME"] } else { "bchforge-electron-cash-data" }
 $image = if ($image) { $image } else { "electron-cash:$ecVersion" }
 if ($walletVolume -notmatch '^[A-Za-z0-9][A-Za-z0-9_.-]*$') { Fail "Compose selected an unsafe wallet volume name." }

@@ -8,6 +8,7 @@ import hashlib
 import os
 import subprocess
 import tempfile
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -75,6 +76,7 @@ def test_manifest_schema_and_verification_wiring() -> None:
     assert "SOURCE HASH MISMATCH" in script
     assert "ZIP HASH MISMATCH" in script
     assert "COPY --from=plugin-builder /build-plugins/zips/ /preinstalled-plugins/" in dockerfile
+    assert "--mount=type=cache,id=ecd-plugin-sources,target=/var/cache/ecd-plugin-sources,sharing=locked" in dockerfile
 
 
 def test_manifest_rejects_missing_and_malformed_hashes() -> None:
@@ -150,6 +152,37 @@ def test_incorrect_zip_hash_fails_closed() -> None:
         result = run_builder(manifest, output, "--verify-only")
     assert result.returncode != 0
     assert "ZIP HASH MISMATCH" in result.stdout + result.stderr
+
+
+def test_download_cache_verifies_hits_and_rejects_corruption() -> None:
+    with tempfile.TemporaryDirectory(prefix="plugin-cache-") as temporary:
+        root = Path(temporary); source = root / "sample-1"; (source / "sample").mkdir(parents=True)
+        metadata = json.dumps({"package_name": "sample", "version": "1", "available_for": ["qt"]})
+        (source / "manifest.json").write_text(metadata)
+        (source / "sample" / "__init__.py").write_text("# fixture\n")
+        archive = root / "source.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(source, arcname="sample-1")
+        source_hash = hashlib.sha256(archive.read_bytes()).hexdigest()
+        expected = root / "expected.zip"
+        with zipfile.ZipFile(expected, "w", zipfile.ZIP_DEFLATED) as output:
+            for name, payload in (("manifest.json", metadata.encode()), ("sample/__init__.py", b"# fixture\n")):
+                info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED; info.external_attr = 0o644 << 16
+                output.writestr(info, payload)
+        manifest = root / "plugins.json"
+        manifest.write_text(json.dumps({"plugins": [{"package_name": "sample", "source": "https://example.invalid/sample",
+            "artifact": "https://example.invalid/sample.tar.gz", "version": "1", "archive_root": "sample-1",
+            "archive_sha256": source_hash, "sha256": hashlib.sha256(expected.read_bytes()).hexdigest(), "enabled": True}]}))
+        cache = root / "cache"; cache.mkdir(); cached = cache / (source_hash + ".tar.gz")
+        cached.write_bytes(archive.read_bytes())
+        env = {**os.environ, "PLUGIN_MANIFEST": str(manifest), "PLUGIN_OUTPUT_DIR": str(root / "zips"),
+               "PLUGIN_DOWNLOAD_CACHE": str(cache)}
+        hit = run(["bash", str(BUILDER)], env=env)
+        assert hit.returncode == 0, hit.stdout + hit.stderr
+        cached.write_bytes(b"corrupt")
+        corrupt = run(["bash", str(BUILDER)], env=env)
+        assert corrupt.returncode != 0 and "SOURCE HASH MISMATCH" in corrupt.stdout
 
 
 def test_runtime_plugin_path_has_no_download_or_latest_fallback() -> None:

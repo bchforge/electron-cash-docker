@@ -42,22 +42,82 @@ def guard_page(stack, page=None):
     return release
 
 
-def recover(stack, original, token, deadline, *, wizard=False):
+class ActivityTracker:
+    """Account for completed activity requests before checking persisted deadlines."""
+    def __init__(self, page):
+        self.page = page
+        self.pending = set()
+        self.successes = 0
+        page.on('request', self.request)
+        page.on('response', self.response)
+        page.on('requestfailed', self.failed)
+
+    def request(self, request):
+        if urlsplit(request.url).path == '/auth/activity':
+            self.pending.add(request)
+
+    def response(self, response):
+        request = response.request
+        if request in self.pending:
+            assert response.status == 204
+            self.pending.remove(request)
+            self.successes += 1
+
+    def failed(self, request):
+        assert request not in self.pending, 'activity request failed'
+
+    def checkpoint(self, stack, token, deadlines, previous_successes, *, interaction_window=None, require_activity=False):
+        end = time.monotonic() + 10
+        # Process queued browser events, then wait for every observed response.
+        self.page.wait_for_timeout(250)
+        while self.pending:
+            assert time.monotonic() < end, 'activity request did not complete'
+            self.page.wait_for_timeout(100)
+        assert cookie(stack)['value'] == token
+        current = metadata(stack)['sessions']
+        assert len(current) == len(deadlines) == 1
+        created, expires, remember, generation = deadlines[0]
+        new_created, new_expires, new_remember, new_generation = current[0]
+        assert (new_created, new_remember, new_generation) == (created, remember, generation)
+        activity = self.successes > previous_successes
+        if require_activity:
+            assert activity, 'desktop interaction did not send an activity request'
+        if remember or not activity:
+            assert current == deadlines
+        else:
+            assert interaction_window is not None
+            interaction_start, interaction_end = interaction_window
+            absolute = created + 24 * 3600
+            assert min(absolute, interaction_start + 1800) <= new_expires <= min(absolute, interaction_end + 1800)
+            assert expires <= new_expires <= absolute
+        deadlines[:] = current
+        return self.successes
+
+
+def recover(stack, original, token, deadline, tracker, *, wizard=False, prior_activity=None):
     old_generation=stack.generation;started=time.monotonic()
     checked(stack.command+['up','-d','--wait','--no-build','--pull','never'],stack.env,180)
     ready=time.monotonic();refresh(stack)
     stack.page.wait_for_function('(old) => window.ecdGuiGeneration && window.ecdGuiGeneration !== old',arg=old_generation,timeout=40000)
     assert stack.page is original and not original.is_closed()
     assert cookie(stack)['value']==token
-    assert metadata(stack)['sessions']==deadline
+    if prior_activity is None:
+        assert metadata(stack)['sessions']==deadline
+    else:
+        previous_successes, interaction_window = prior_activity
+        tracker.checkpoint(stack, token, deadline, previous_successes, interaction_window=interaction_window)
     stack.page.evaluate("async () => {window.ecdTestUI=(await import('/app/ui.js')).default}")
     stack.page.wait_for_function("window.ecdTestUI.rfb && window.ecdTestUI.rfb._rfbConnectionState==='connected'",timeout=15000)
     stack.generation=stack.state()[0];stack.active()
+    before_activity = tracker.successes
+    interaction_start = time.time()
     if wizard:
         dialog=stack.dialog('Install Wizard');stack.click(dialog['x']+270,dialog['y']+62)
         stack.key('Control+a');stack.page.keyboard.type('harmless-recovery-probe')
         assert not stack.identity('default_wallet')['exists']
     else:stack.interact('default_wallet')
+    interaction_end = time.time()
+    tracker.checkpoint(stack, token, deadline, before_activity, interaction_window=(interaction_start, interaction_end), require_activity=True)
     assert time.monotonic()-ready<=40
     return {'same_page':True,'same_context':True,'test_navigation_forbidden':True,
         'original_token_identity':token_identity(token),'new_generation':stack.generation,
@@ -94,7 +154,7 @@ os.kill(ids[0],signal.SIGKILL)
     assert cookie(stack)['value']==token and metadata(stack)['sessions']==deadlines
 
 
-def backup_preserves_auth(s, original, token, deadlines):
+def backup_preserves_auth(s, original, token, deadlines, tracker):
     """Actual managed wallet backup/restore in this authenticated owned project."""
     with tempfile.TemporaryDirectory(prefix='ecd-auth-wallet-backup-') as temp:
         root=Path(temp);project=root/s.project;project.mkdir();(project/'scripts').mkdir()
@@ -118,7 +178,7 @@ def backup_preserves_auth(s, original, token, deadlines):
                     s.env['ELECTRON_CASH_IMAGE'],'-c',code],cwd=ROOT,env=env,text=True,input=password+'\n',capture_output=True,timeout=60)
                 assert unpack.returncode==0 and 'wallets/default_wallet' in unpack.stdout
                 assert 'sessions.sqlite' not in unpack.stdout and 'auth-data' not in unpack.stdout
-        recover(s,original,token,deadlines)
+        recover(s,original,token,deadlines,tracker)
         assert s.identity('default_wallet')==before
 
 
@@ -166,6 +226,7 @@ def positive(browser, output, action, remember):
         for name,identifier in s.ids.items():
             mounts=json.loads(checked(['docker','inspect',identifier],s.env,15))[0]['Mounts']
             assert any(m['Destination']=='/auth-data' for m in mounts)==(name=='auth-session')
+        tracker=ActivityTracker(s.page)
         requests=[];navigations=[]
         s.page.on('request',lambda request:requests.append(time.monotonic()) if urlsplit(request.url).path=='/auth/gui-session' else None)
         s.page.on('framenavigated',lambda frame:navigations.append(urlsplit(frame.url).path) if frame==s.page.main_frame else None)
@@ -183,10 +244,12 @@ def positive(browser, output, action, remember):
                 extra['restart_recreate_abrupt_loss']='PASS'
                 for operation in ('stop','down'):
                     checked(s.command+[operation],s.env,120)
-                    extra[operation+'-up']=recover(s,original,token,deadlines)
+                    extra[operation+'-up']=recover(s,original,token,deadlines,tracker)
                 if remember:
-                    backup_preserves_auth(s,original,token,deadlines)
+                    backup_preserves_auth(s,original,token,deadlines,tracker)
                     extra['managed_wallet_backup_restore_auth_exclusion']='PASS'
+            before_activity=tracker.successes
+            interaction_start=time.time()
             if action=='wm':
                 s.create_watch_wallet('survivor');s.close('survivor','wm')
                 wait_native(s,lambda ws:not any('survivor' in w['name'] and w['wm_state'] in (1,3) for w in ws),'partial-close')
@@ -195,7 +258,9 @@ def positive(browser, output, action, remember):
             identity=s.identity('default_wallet')
             if action=='delete':s.delete('default_wallet')
             else:s.close('default_wallet',action)
-            s.terminal();websockets=len(s.events);navigation_count=len(navigations)
+            s.terminal()
+            interaction_end=time.time()
+            websockets=len(s.events);navigation_count=len(navigations)
             # Wait for observed conservative outage probes, not a long blind sleep.
             if action=='quit' and remember:
                 target=len(requests)+3;until=time.monotonic()+90
@@ -205,7 +270,8 @@ def positive(browser, output, action, remember):
                     s.page.wait_for_timeout(250)
                 extra['extended_offline_passive_only']='PASS'
                 extra['edge_probes']=edge_probes(s,token,requests,navigation_count,navigations,websockets)
-            result=recover(s,original,token,deadlines,wizard=action=='delete')
+            result=recover(s,original,token,deadlines,tracker,wizard=action=='delete',
+                           prior_activity=(before_activity,(interaction_start,interaction_end)))
             assert len(navigations)-navigation_count==1,'terminal recovery must navigate exactly once'
             if action!='delete':assert s.identity('default_wallet')==identity
             else:assert not s.identity('default_wallet')['exists']

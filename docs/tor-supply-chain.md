@@ -1,43 +1,45 @@
-# Tor Supply Chain
+# Tor supply chain
 
-Electron Cash Docker builds its BCH Forge-maintained Tor proxy locally from the
-official Tor Project source release; the repository does not consume a
-third-party Tor container image.
+Electron Cash Docker builds its own Tor proxy from the official Tor Project
+source release. The [Tor Dockerfile](../docker/tor/Dockerfile) verifies the
+source before compilation.
 
-## Upstream And Pins
+## Upstream sources and version pins
 
-- Authority: [Tor source download page](https://www.torproject.org/download/tor/)
-- Release announcement: [Tor 0.4.9.14](https://forum.torproject.org/t/security-release-0-4-9-14/22241)
-- Source archive: `https://dist.torproject.org/tor-0.4.9.14.tar.gz`
-- Signed checksum: `https://dist.torproject.org/tor-0.4.9.14.tar.gz.sha256sum`
-- Signature: `https://dist.torproject.org/tor-0.4.9.14.tar.gz.sha256sum.asc`
-- Tor version: `0.4.9.14`
-- Source SHA-256: `182449ac1c8ff43278da27b69b02040e11d03d0327db6d9126e4190ec6235e4a`
+Check the [Tor download page](https://www.torproject.org/download/tor/) and
+[official distribution directory](https://dist.torproject.org/) when reviewing a release.
 
-The SHA-256 value is maintained in `.env.example` as `TOR_SOURCE_SHA256` and
+| Input | Value |
+| --- | --- |
+| `TOR_VERSION` | `0.4.9.18` |
+| Source archive | [tor-0.4.9.18.tar.gz](https://dist.torproject.org/tor-0.4.9.18.tar.gz) |
+| Checksum | [SHA-256 file](https://dist.torproject.org/tor-0.4.9.18.tar.gz.sha256sum) |
+| Detached signature | [OpenPGP signature](https://dist.torproject.org/tor-0.4.9.18.tar.gz.sha256sum.asc) |
+| `TOR_SOURCE_SHA256` | `d40321e3b9fadd8783e2c9d1606586592f2c65184b1c6e81d1fbe3fd586cdc59` |
+
+The SHA-256 value is maintained in [`.env.example`](../.env.example) as `TOR_SOURCE_SHA256` and
 is passed to the Tor Docker build as a required argument. The build downloads
 the exact-version archive and checksum files from `dist.torproject.org`,
 verifies the checksum file with `gpgv`, checks the expected signer fingerprints,
 then verifies the archive against both the signed checksum and the configured
 SHA-256 value.
 
-After archive/signature verification, `docker/tor/signal-mask-compat.py` checks
+After archive/signature verification, [the compatibility script](../docker/tor/signal-mask-compat.py) checks
 the exact `sandbox.c` SHA-256 and applies one scoped compatibility correction.
 It enables the existing `rt_sigprocmask(SIG_BLOCK)` predicate for glibc's
 worker-thread mask save/restore sequence. Without it, a denied save can be
 followed by restoring uninitialized mask bytes, leaving SIGTERM blocked.
 The script fails closed if the pinned source or expected block differs.
 `Sandbox=1`, the upstream archive pin, all other filter predicates and zero
-runtime capabilities are preserved. This local source correction is included
-in the candidate/image input identity; the binary is not claimed to be an
-unmodified upstream build.
+runtime capabilities are preserved. The image fingerprint includes the local patch, so the resulting binary
+differs from an unmodified upstream build.
 
-## Release Authority
+## Release signing keys
 
 The Tor Project's [source verification instructions](https://support.torproject.org/little-t-tor/getting-started/verifying/)
 list the release developers, fingerprints, and direct public-key links. The
-repository stores the keys from those exact links; they are not selected from
-an arbitrary keyserver search:
+repository stores the keys from those links. To reproduce the key export,
+run these commands in an empty temporary directory.
 
 ```bash
 curl --fail --location --output tor-alexander.asc \
@@ -47,45 +49,43 @@ curl --fail --location --output tor-david.asc \
 cat tor-alexander.asc tor-david.asc > tor-release-keys.asc
 ```
 
-The resulting public-key export is stored in `docker/tor/tor-release-keys.asc`:
+The [repository keyring](../docker/tor/tor-release-keys.asc) contains the
+reviewed keys. The primary fingerprints were checked against the Tor Project's
+verification page.
 
-- David Goulet primary fingerprint:
-  `B74417EDDF22AC9F9E90F49142E86A2A11F48D36`
-- Alexander Faeroy primary fingerprint:
-  `1C1BC007A9F607AA8152C040BEA7B180B1491921`
-- Alexander Faeroy signing subkey used for this release:
-  `514102454D0A87DB0767A1EBBE6A0531C18A9179`
+| Signer | Key | Fingerprint |
+| --- | --- | --- |
+| David Goulet | Primary | `B74417EDDF22AC9F9E90F49142E86A2A11F48D36` |
+| Alexander Faeroy | Primary | `1C1BC007A9F607AA8152C040BEA7B180B1491921` |
+| Alexander Faeroy | Signing subkey for this release | `514102454D0A87DB0767A1EBBE6A0531C18A9179` |
 
-Their full fingerprints were checked against the Tor Project verification page
-before the keys were stored. The Docker build trusts only these repository
-keys and fails if either expected `VALIDSIG` record is absent. It does not
-consult the network or a keyserver during the build.
+> [!IMPORTANT]
+> The build downloads release files over the network. Signature verification
+> uses only the repository keyring and fails if either expected `VALIDSIG`
+> record is missing. No keyserver lookup is needed during the build.
 
-## Build Stages
+## Build stages
 
-`docker/tor/Dockerfile` has three meaningful stages:
+The default base is `ubuntu:24.04` (Ubuntu 24.04 LTS). The base image and
+system package revisions can change between builds. The Tor version, source
+hash and signature checks remain explicit.
 
-1. `tor-verifier` downloads the source archive, signed checksum, and detached
-   signature; it has no compiler and fails closed on missing, invalid, or
-   unexpected verification data.
-2. `tor-builder` compiles the verified Tor source with relay and directory
-   authority modules disabled. Documentation generators, systemd integration,
-   unit tests, and other build-only material are not included in the runtime.
-3. `runtime` starts from the pinned Ubuntu 24.04 base image
-   `ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea`,
-   and copies only Tor, its required data files, the license, and the local
-   SOCKS healthcheck.
+| Stage | Purpose |
+| --- | --- |
+| `tor-verifier` | Downloads and verifies the archive, checksum and signature without a compiler. Invalid or missing verification data stops the build. |
+| `tor-builder` | Compiles verified, patched source with relay and directory authority modules disabled. |
+| `runtime` | Copies Tor, its required data files, license and local SOCKS health check. Documentation generators, systemd integration and unit tests stay out of the image. |
 
-## Runtime Boundary
+## Runtime isolation
 
-`tor-proxy` is the stack's standalone Tor service. In the default browser
-project, intentional GUI Quit/last-window close also stops this exclusively
-GUI-owned sibling. Independent headless/RPC projects retain independent
-lifetimes. Electron Cash's SPV path and the CashFusion plugin
-explicitly consume its `tor-proxy:9050` SOCKS endpoint. Future components may
-reuse the service only when explicitly configured. It is not a transparent
-network gateway, so unrelated container, host, browser, or wallet-volume
-traffic is not automatically protected.
+`tor-proxy` runs as a standalone service. In the default browser setup,
+quitting Electron Cash or closing the last wallet window also stops the
+associated Tor service. Separate headless and RPC projects run independently.
+
+> [!WARNING]
+> Only traffic explicitly routed through `tor-proxy:9050` uses Tor. This includes
+> Electron Cash SPV connections and CashFusion. Other container, host and
+> browser traffic is not automatically routed through Tor.
 
 The runtime user is UID/GID `10001:10001`. Compose adds `cap_drop: ALL`,
 `no-new-privileges`, and a read-only root filesystem. Tor's only writable path
@@ -93,7 +93,7 @@ is `/var/lib/tor`, backed by the explicit Docker volume
 `bchforge-electron-cash-tor-data`. This is Tor client state and is separate
 from `bchforge-electron-cash-data`; Tor has no wallet-volume mount.
 
-`docker/tor/torrc` enables only:
+The [Tor configuration](../docker/tor/torrc) enables only the following features.
 
 - SOCKS5 on `0.0.0.0:9050` for the private Compose network.
 - Client-only operation and Tor's libseccomp sandbox.
@@ -102,10 +102,10 @@ from `bchforge-electron-cash-data`; Tor has no wallet-volume mount.
 There is no ControlPort, HTTP proxy, DNS proxy, transparent proxy, relay,
 directory port, bridge relay, onion service, Nyx, or Lyrebird. Compose uses
 `expose`, not `ports`, so 9050 is not published on the host. The healthcheck
-performs a local SOCKS5 greeting against `127.0.0.1:9050`; it never contacts an
+performs a local SOCKS5 greeting against `127.0.0.1:9050`. It never contacts an
 external website. It checks the real Tor process as PID 1 or as the direct
-child of the GUI lifecycle supervisor. End-to-end tests separately wait for Tor's `Bootstrapped
-100%` message and verify a Tor-routed connection through the internal endpoint.
+child of the GUI lifecycle supervisor. End-to-end tests separately wait for Tor's
+`Bootstrapped 100%` message and verify a Tor-routed connection through the internal endpoint.
 
 The Tor source `LICENSE` is copied into the runtime image at
 `/usr/share/doc/tor/LICENSE`. It is the Tor Project's 3-clause BSD license plus
@@ -114,26 +114,45 @@ those upstream obligations.
 
 ## Verification
 
+Follow the [Quick Start](../README.md#quick-start) to configure `.env`,
+including a nonempty `BASIC_AUTH_PASSWORD`. From the repository root,
+validate the configuration without printing it and build only the Tor service.
+
 ```bash
-docker compose --env-file .env.example config
-docker compose --env-file .env.example build tor-proxy
-docker run --rm --entrypoint /usr/local/bin/tor \
-  bchforge/electron-cash-docker-tor:0.4.9.14 --version
-docker compose --env-file .env.example up -d
-docker compose --env-file .env.example logs tor-proxy
+docker compose --env-file .env config --quiet &&
+  docker compose --env-file .env build --pull --no-cache tor-proxy
 ```
 
-The negative build path must fail before compilation when the source pin is
-wrong:
+Check the version using the default image name below. If you set `TOR_IMAGE`,
+substitute that image name.
+
+```bash
+docker run --rm --entrypoint /usr/local/bin/tor \
+  bchforge/electron-cash-docker-tor:0.4.9.18 --version
+```
+
+To start the **full stack** and inspect the Tor logs, run the following commands
+after building the other services as described in the Quick Start.
+
+```bash
+docker compose --env-file .env up -d &&
+  docker compose --env-file .env logs tor-proxy
+```
+
+### Negative integrity test
+
+The following command deliberately supplies an incorrect source hash.
+Confirm that verification fails on the hash mismatch before compilation.
 
 ```bash
 docker build --target tor-verifier \
-  --build-arg TOR_VERSION=0.4.9.14 \
+  --build-arg TOR_VERSION=0.4.9.18 \
   --build-arg TOR_SOURCE_SHA256=0000000000000000000000000000000000000000000000000000000000000000 \
   ./docker/tor
 ```
 
-Run `python3 tests/test_tor_proxy.py` for repository provenance checks,
+Run [the Tor test suite](../tests/test_tor_proxy.py) with
+`python3 tests/test_tor_proxy.py` for repository provenance checks,
 negative verification, isolated hardening inspection, Tor bootstrap, SOCKS
 validation, Electron Cash/noVNC startup, and restart/recreation coverage.
 
@@ -149,8 +168,10 @@ validation, Electron Cash/noVNC startup, and restart/recreation coverage.
 5. Run the full Tor test suite and the existing persistence and CashFusion
    suites before changing any release documentation.
 
-Do not replace the source archive with a community image, a floating URL, an
-unsigned artifact, or a checksum calculated only from an untrusted download.
+> [!CAUTION]
+> Keep the official versioned archive and signed checksum. A community image,
+> floating URL, unsigned artifact or hash calculated solely from an untrusted
+> download cannot establish provenance.
 
 ## Limitations
 

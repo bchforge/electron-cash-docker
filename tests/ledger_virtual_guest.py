@@ -24,7 +24,7 @@ from electroncash.simple_config import SimpleConfig
 MNEMONIC = "abandon " * 11 + "about"
 ACCOUNT = "m/44'/145'/0'"
 LEAF = ACCOUNT + "/0/0"
-PLUGIN_SHA256 = "46882b2ab008063555bfebf3ffef7fda9e0a825693a35a4da9b3f5223e25b30b"
+PLUGIN_SHA256 = "e0def52d5d426a3cdb88733755362319b4c6f900cc835188c193b3438195669f"
 
 
 def require(condition, message):
@@ -137,7 +137,7 @@ def main():
         raise RuntimeError("plugin source path missing")
     with open(ledger.__file__, "rb") as source:
         plugin_hash = hashlib.sha256(source.read()).hexdigest()
-    require(plugin_hash == PLUGIN_SHA256, "bundled Ledger plugin differs from pinned Electron Cash 4.4.6")
+    require(plugin_hash == PLUGIN_SHA256, "bundled Ledger plugin differs from pinned Electron Cash 4.4.7")
     config = SimpleConfig({"electron_cash_path": "/tmp/ledger-wallet"})
     parent = SimpleNamespace(daemon_commands={}, device_manager=SimpleNamespace(register_devices=lambda _ids: None))
     plugin = ledger.LedgerPlugin(parent, config, "ledger")
@@ -189,8 +189,8 @@ def main():
     instructions = {record["command"][2:4] for record in transcript}
     require({"c4", "24", "22", "40"}.issubset(instructions), "mandatory initialization/identity APDUs missing")
     print(json.dumps({"status": "PASS", "plugin": {"path": ledger.__file__,
-        "sha256": plugin_hash, "electron_cash_version": "4.4.6",
-        "electron_cash_commit": "9d500949b38dd181a986382eb0c2f6061b829fec",
+        "sha256": plugin_hash, "electron_cash_version": "4.4.7",
+        "electron_cash_commit": "0b63915a14ca06e6a5b4efc48f87d3528a75e7e6",
         "client": ledger.Ledger_Client.__module__ + "." + ledger.Ledger_Client.__name__,
         "initialization": "PASS", "injection": "get_btchip_device transport only",
         "get_xpub_source_sha256": hashlib.sha256(inspect.getsource(ledger.Ledger_Client.get_xpub).encode()).hexdigest()},

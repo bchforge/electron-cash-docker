@@ -13,7 +13,7 @@ class NetworkSelectionError(ValueError):
     """Raised when the requested Electron Cash network is invalid or unsupported."""
 
 
-# Electron Cash 4.4.6, commit 9d500949b38dd181a986382eb0c2f6061b829fec:
+# Electron Cash 4.4.7, commit 0b63915a14ca06e6a5b4efc48f87d3528a75e7e6:
 # electroncash/commands.py get_parser and electroncash/simple_config.py electrum_path.
 NETWORK_FLAGS = {
     "mainnet": "",

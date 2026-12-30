@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import subprocess
+import os
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -11,10 +12,40 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import ci
+
+
+def test_candidate_image_identity() -> None:
+    ci.assert_candidate_image_ids({'wallet': 'sha256:one'}, {'wallet': 'sha256:one'})
+    for changed in ({'wallet': 'sha256:two'}, {'wallet': ''}, {}):
+        try:
+            ci.assert_candidate_image_ids({'wallet': 'sha256:one'}, changed)
+        except ci.ValidationError:
+            continue
+        raise AssertionError('changed candidate image identity accepted')
+
+
+def test_fresh_policy_rejects_reuse_and_admits_full_hardware() -> None:
+    assert ci.hardware_wallet_admission(True) == ci.DISK_NORMAL_WALLET_ADMISSION_BYTES
+    assert ci.hardware_wallet_admission(False) == ci.DISK_HW_WALLET_ADMISSION_BYTES
+    with patch.dict(os.environ, {'CI_VERIFIED_IMAGE_REUSE': '/unused-proof'}, clear=False), \
+         patch.object(ci, 'assert_safe_docker_endpoint') as docker:
+        for operation in (ci.acceptance, ci.gate):
+            try:
+                operation()
+            except ci.ValidationError:
+                continue
+            raise AssertionError('image reuse accepted with a mutable LTS base')
+        docker.assert_not_called()
+    assert ci.task_builder_prune_command('owned-builder') == [
+        'docker', 'buildx', 'prune', '--builder', 'owned-builder', '--all', '--force',
+        '--filter', 'type!=exec.cachemount']
 import test_support
 
 
 def main() -> None:
+    test_candidate_image_identity()
+    test_fresh_policy_rejects_reuse_and_admits_full_hardware()
+    assert f"FROM {ci.CADDY_BASE_IMAGE}\n" in (ROOT / "docker/caddy/Dockerfile").read_text(encoding="utf-8")
     assert ci.acceptance_failure_kind(
         "test_first_install.py", "command failed: DEFAULT_BUILDER_STATUS=INFRA_FAILURE_DEFAULT_BUILDKIT_LEASE"
     ) == "INFRA_FAILURE"

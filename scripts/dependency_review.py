@@ -101,10 +101,13 @@ def parse_requirements(
 
 def parse_dockerfile(text: str, source: str, records: list[dict[str, Any]]) -> None:
     stage_index = 0
+    arguments: dict[str, str] = {}
+    stages: set[str] = set()
     for index, line in enumerate(text.splitlines(), 1):
         argument = re.match(r"\s*ARG\s+([A-Z0-9_]+)=(\S+)", line)
         if argument:
             key, value = argument.groups()
+            arguments[key] = value
             record(
                 records,
                 f"docker-arg:{source}:{key}",
@@ -119,11 +122,17 @@ def parse_dockerfile(text: str, source: str, records: list[dict[str, Any]]) -> N
         if syntax:
             value = syntax.group(1)
             record(records, f"dockerfile-frontend:{source}", value, f"{source}:{index}", "@sha256:" in value, "dockerfile")
-        match = re.match(r"\s*FROM\s+(\S+)", line, re.IGNORECASE)
-        if match and not match.group(1).startswith("${"):
+        match = re.match(r"\s*FROM\s+(\S+)(?:\s+AS\s+(\S+))?", line, re.IGNORECASE)
+        if match:
             value = match.group(1)
-            record(records, f"container-base:{source}:{stage_index}", value, f"{source}:{index}", "@sha256:" in value, "container")
-            stage_index += 1
+            variable = re.fullmatch(r"\$\{([A-Z0-9_]+)\}", value)
+            if variable:
+                value = arguments.get(variable.group(1), value)
+            if value.lower() not in stages:
+                record(records, f"container-base:{source}:{stage_index}", value, f"{source}:{index}", "@sha256:" in value, "container")
+                stage_index += 1
+            if match.group(2):
+                stages.add(match.group(2).lower())
 
 
 def parse_env(text: str, source: str, records: list[dict[str, Any]]) -> None:
@@ -246,6 +255,7 @@ def markdown_report(report: dict[str, Any]) -> str:
         f"- Base: `{report['base_ref']}`",
         "- Candidate: `UNCOMMITTED_CANDIDATE`",
         f"- Decision: **{report['gate_decision']}**",
+        "- Ubuntu 24.04 is a mutable LTS base: fresh builds use --pull, signed repositories, image inventory, scans and human review.",
         "",
         "## Changes",
     ]
@@ -265,27 +275,36 @@ def markdown_report(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def approved_lts_base(item: dict[str, Any]) -> bool:
+    return item.get("kind") == "container" and item.get("value") == "ubuntu:24.04" and not item.get("immutable")
+
+
+def integrity_failures(candidate: list[dict[str, Any]], changes: dict[str, list[dict[str, Any]]]) -> list[str]:
+    failures: list[str] = []
+    for item in candidate:
+        if (
+            item["kind"] == "container"
+            or item["kind"] == "dockerfile"
+            or HASH_KEY.search(item["key"])
+        ) and not item["immutable"] and not approved_lts_base(item):
+            failures.append(f"integrity metadata is not immutable for {item['key']}")
+    for change in changes["changed"]:
+        before = change["before"]
+        after = change["after"]
+        if before["immutable"] and not after["immutable"] and not approved_lts_base(after):
+            failures.append(f"integrity protection lost for {after['key']}")
+    for removed in changes["removed"]:
+        if HASH_KEY.search(removed["key"]):
+            failures.append(f"integrity metadata removed for {removed['key']}")
+    return failures
+
+
 def run_dependency_review(base_ref: str, report_dir: Path, manifest: dict[str, Any] | None = None) -> dict[str, Any]:
     report_dir.mkdir(parents=True, exist_ok=True)
     base, base_errors = inventory(base_ref)
     candidate, candidate_errors = inventory(None)
     changes = compare(base, candidate)
-    failures = [*base_errors, *candidate_errors]
-    for item in candidate:
-        if (
-            (item["kind"] == "container" and ":" in item["value"])
-            or item["kind"] == "dockerfile"
-            or HASH_KEY.search(item["key"])
-        ) and not item["immutable"]:
-            failures.append(f"integrity metadata is not immutable for {item['key']}")
-    for change in changes["changed"]:
-        before = change["before"]
-        after = change["after"]
-        if before["immutable"] and not after["immutable"]:
-            failures.append(f"integrity protection lost for {after['key']}")
-    for removed in changes["removed"]:
-        if HASH_KEY.search(removed["key"]):
-            failures.append(f"integrity metadata removed for {removed['key']}")
+    failures = [*base_errors, *candidate_errors, *integrity_failures(candidate, changes)]
     vulnerability_path = report_dir / "vulnerability-dispositions.json"
     vulnerability_evidence: dict[str, Any] = {"available": vulnerability_path.is_file()}
     if vulnerability_path.is_file():
@@ -304,6 +323,9 @@ def run_dependency_review(base_ref: str, report_dir: Path, manifest: dict[str, A
         "base_record_count": len(base),
         "candidate_record_count": len(candidate),
         "changes": changes,
+        "mutable_lts_bases": [{"key": item["key"], "value": item["value"], "immutable": False,
+            "rationale": "Ubuntu 24.04 LTS uses fresh --pull builds, signed repositories, image inventory, scans and human review."}
+            for item in candidate if approved_lts_base(item)],
         "vulnerability_evidence": vulnerability_evidence,
         "failures": failures,
         "gate_decision": "FAIL" if failures else "PASS",

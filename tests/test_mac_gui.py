@@ -64,7 +64,8 @@ def scenario(outcome, *, initially_running=False, nolisten="1", x11_bin=False, d
              "xauth": 'case "$1" in list|nlist) [ "$ECD_MOCK_XAUTH_DENIED" != true ] || { echo "xauth: permission denied" >&2; exit 13; }; '
                        'if [ "$ECD_MOCK_NO_COOKIE" != true ] && [ "$2" = "$ECD_MOCK_AUTH_DISPLAY" ]; then '
                        'if [ "$1" = list ]; then echo "xquartz/unix:0 MIT-MAGIC-COOKIE-1 010000000000"; '
-                       'else echo "010000000000"; fi; fi;; -f) : > "$2";; esac',
+                       'else echo "010000000000"; fi; fi;; -f) : > "$2"; '
+                       'if [ "$3" = nmerge ] && [ "$4" = - ]; then cat >/dev/null; fi;; esac',
             "docker": 'echo "docker $*" >> "$ECD_MOCK_LOG"; '
                       'case "$*" in *"config --format json"*) printf \'{"name":"ecd-mock-project"}\\n\'; exit 0;; esac; '
                       'case "$*" in *"ps -a -q"*) [ "$ECD_MOCK_EXISTING_CONTAINER" != true ] || { printf "foreign-container\\n"; exit 0; };; esac; '

@@ -1,11 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="166" height="20" viewBox="0 0 166 20" role="img" aria-label="Tests | ALL PASSED">
-  <title>Tests | ALL PASSED</title>
-  <linearGradient id="bg" x2="0" y2="100%">
-    <stop offset="0" stop-color="#555"/>
-    <stop offset="1" stop-color="#333"/>
-  </linearGradient>
-  <rect width="166" height="20" rx="3" fill="url(#bg)"/>
-  <rect x="56" width="110" height="20" rx="3" fill="#238636"/>
-  <text x="28" y="14" fill="#fff" text-anchor="middle" font-family="Verdana,sans-serif" font-size="11">Tests</text>
-  <text x="111" y="14" fill="#fff" text-anchor="middle" font-family="Verdana,sans-serif" font-size="11">ALL PASSED</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="316" height="20" role="img" aria-label="Tests | PASS · 2026-12-30 UTC · dfb6d319; tested commit dfb6d319d671225e55f80b8436d1c1b97df0d3b6">
+  <title>Tests | PASS · 2026-12-30 UTC · dfb6d319; tested commit dfb6d319d671225e55f80b8436d1c1b97df0d3b6</title>
+  <rect width="316" height="20" rx="3" fill="#555"/>
+  <path fill="#2c8a42" d="M80 0h236v20H80z"/>
+  <g fill="#fff" font-family="Verdana,sans-serif" font-size="11" text-anchor="middle"><text x="40.0" y="14">Tests</text><text x="198.0" y="14">PASS · 2026-12-30 UTC · dfb6d319</text></g>
 </svg>

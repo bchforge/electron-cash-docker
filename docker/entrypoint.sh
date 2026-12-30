@@ -21,8 +21,13 @@ if [[ ! -r "${ECD_VERSION_FILE}" ]]; then
     echo "[!] missing product version file: ${ECD_VERSION_FILE}"
     exit 1
 fi
-ECD_PRODUCT_VERSION=$(tr -d '\r\n' < "${ECD_VERSION_FILE}")
-if [[ ! "${ECD_PRODUCT_VERSION}" =~ ^[0-9]+\.[0-9]+$ ]]; then
+mapfile -t ECD_VERSION_LINES < "${ECD_VERSION_FILE}"
+if [[ ${#ECD_VERSION_LINES[@]} -ne 1 ]]; then
+    echo "[!] invalid product version file"
+    exit 1
+fi
+ECD_PRODUCT_VERSION=${ECD_VERSION_LINES[0]%$'\r'}
+if [[ ! "${ECD_PRODUCT_VERSION}" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
     echo "[!] invalid product version: ${ECD_PRODUCT_VERSION}"
     exit 1
 fi

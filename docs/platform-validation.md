@@ -1,32 +1,46 @@
 # Platform validation
 
-Electron Cash Docker uses automated regression for routine changes and
-occasional, opt-in real-host checks to prove platform-specific boundaries.
-Automated checks do not require a physical Mac, desktop display, or Ledger and
-do not claim a physical-host result.
+Use the [user guide](USER-GUIDE.md#native-gui-and-ledger) for everyday setup.
+This page explains which checks exercise a real host, which use simulation and
+what each result establishes.
 
-## Automated maintainer regression
+- [Choose a check](#choose-a-check)
+- [Run Compose directly](#user-run-compose-paths)
+- [Platform checks](#opt-in-maintainer-platform-checks) · [Linux](#linux-desktop--x11) · [macOS](#macos--xquartz) · [Ledger](#ledger--native-linux)
+- [Results and cleanup](#results-and-cleanup)
+- [When to repeat a check](#physical-validation-applicability)
+- [Limits of previous observations](#limits-of-retained-physical-observations)
 
-Run the lightweight checks with:
+## Choose a check
 
-```bash
-./scripts/ci.sh fast
-```
+Run the appropriate [CI script](../scripts/ci.sh) command from the repository root.
 
-The provider-independent suite is available separately with
-`./scripts/ci.sh gate`. It builds isolated validation images and requires every
-registered acceptance test to pass. Coverage includes an ordinary cold public Compose
-first-run, pinned state/backup upgrade fixtures, authenticated Linux GUI
-Compose on external Xvfb, XQuartz launcher mocks, and a synthetic Ledger
-backend. The first-run uses default image names and the selected default
-Buildx builder; a builder failure is recorded as infrastructure failure rather
-than being substituted with a separate builder. These tests do not certify a
-physical display, Mac, or Ledger.
+| Command | What it checks | Environment |
+| --- | --- | --- |
+| `./scripts/ci.sh fast` | Lightweight regression checks | No physical desktop or Ledger required |
+| `./scripts/ci.sh gate` | Full acceptance suite, including GUI and Ledger simulations | Xvfb, XQuartz launcher mocks and a synthetic Ledger backend |
+| `./scripts/ci.sh linux-x11` | Unattended native X11 integration | Local Xorg or XWayland, including headless Xorg with the dummy driver |
+| `./scripts/ci.sh mac-apple-silicon` | Unattended launch, interaction and restart | Apple Silicon Mac with Docker Desktop and XQuartz |
+| `./scripts/ci.sh ledger-virtual` | Electron Cash Ledger plugin with the BCH app | Speculos emulator |
+| `./scripts/ci.sh platform-run linux-x11` | Interactive Linux desktop | Authenticated local or SSH-forwarded X11 display |
+| `./scripts/ci.sh platform-run mac-xquartz` | Interactive macOS desktop | Mac with XQuartz and operator inspection |
+| `./scripts/ci.sh platform-run ledger-linux` | Read-only firmware and BCH public path checks | Physical Ledger on Linux with [USB group permissions](#physical-ledger-check) |
+
+> [!NOTE]
+> The gate runs all registered acceptance tests. It does not certify a
+> physical display, Mac or Ledger. Run the relevant platform check separately.
+
+The gate builds isolated validation images and requires every registered test
+to pass. It covers a clean first run with the standard Compose configuration,
+pinned state and backup upgrade fixtures, and authenticated Linux GUI access
+on an external Xvfb display. The first run uses the default image names and
+selected default Buildx builder. If that builder fails, the gate records an
+infrastructure failure without switching builders.
 
 ## User-run Compose paths
 
-These commands exercise the product directly after following the README Quick
-Start and configuring `.env` with a real `BASIC_AUTH_PASSWORD`. They do not run
+These commands exercise the product directly after following the [Quick Start](../README.md#quick-start)
+and configuring `.env` with a nonempty `BASIC_AUTH_PASSWORD`. They do not run
 the maintainer acceptance suite.
 
 ### Linux X11 desktop
@@ -50,8 +64,8 @@ docker compose -f docker-compose.yml -f docker-compose.gui.yml down &&
 docker compose up -d
 ```
 
-For an SSH-forwarded display, use the maintainer `linux-x11` runner below; it
-relays the authenticated display through a task-owned Unix socket.
+For an SSH-forwarded display, use [`platform-run linux-x11`](#linux-desktop--x11). It
+relays the authenticated display through a temporary Unix socket.
 
 ### Ledger on native Linux Docker Engine
 
@@ -73,27 +87,29 @@ else
 fi
 ```
 
-Compose automatically builds the required Ledger support. This Linux-only,
-opt-in overlay maps the host `/dev/bus/usb` bus to the wallet, with USB device
-cgroup access (`c 189:* rw`); other services receive no USB access. The backend
-filters Ledger IDs, but the selected node's `HW_USB_GID` grants group permissions,
-not bus isolation. Do not attach unrelated sensitive USB devices to that path.
-Unlock/open the BCH app on-device; never enter PIN/seed in the terminal or logs.
-To stop Ledger mode, use the same three files with `down` instead of `up -d`.
+Compose builds the required Ledger support automatically. To stop Ledger
+mode, use the same three files with `down` instead of `up -d`.
+
+> [!WARNING]
+> The Linux hardware overlay maps the entire host `/dev/bus/usb` bus into the
+> wallet container with device access `c 189:* rw`. Other services receive no
+> USB access. The backend filters Ledger IDs, but `HW_USB_GID` grants group
+> permissions without isolating the selected device. Disconnect unrelated
+> sensitive USB devices before starting.
+
+> [!CAUTION]
+> Unlock the Ledger and open the BCH app on the device. Never enter a PIN or
+> recovery phrase in the terminal or include either in logs.
 
 ## Opt-in maintainer platform checks
 
-Invoke only the check for the host you are validating:
-
-```bash
-./scripts/ci.sh platform-run linux-x11
-./scripts/ci.sh platform-run mac-xquartz
-HW_USB_GID=... ./scripts/ci.sh platform-run ledger-linux
-```
+Select a [command](#choose-a-check) for the host and hardware available.
+For a physical Ledger, use the [complete command](#physical-ledger-check)
+to derive `HW_USB_GID` from the selected device.
 
 The runners check prerequisites, build only the images required by the
 scenario when needed, use the pinned `linux/amd64` application image, create
-disposable task-owned Chipnet state, and clean up resources claimed by that
+disposable Chipnet state, and clean up resources claimed by that
 run. They do not require the full gate, use a personal wallet or seed, or
 approve a transaction. Verified application and Tor image artifacts are
 retained; runners do not globally prune or alter unrelated Docker resources.
@@ -107,18 +123,18 @@ for the current checkout. Platform-specific evidence and verifier details follow
 
 ### Linux desktop / X11
 
-The canonical **unattended local Linux X11 integration** command is:
+Run the unattended Linux X11 check locally.
 
 ```bash
 ./scripts/ci.sh linux-x11
 ```
 
 This target is independent of `gate`. Its backend preference is
-an authenticated usable local Xorg/XWayland session, task-owned Xorg with
+an authenticated usable local Xorg/XWayland session, temporary Xorg with
 `modesetting` on usable DRM/KMS, then genuine headless Xorg with the `dummy`
 video driver. A known wedged DRM device is skipped. Temporary servers use a
 dynamically free display, private Xauthority and `-nolisten tcp`. The dummy
-backend uses a separate task-owned seat, disables automatic GPU/device binding,
+backend uses a separate dedicated seat, disables automatic GPU/device binding,
 and provides a 1280×800 depth-24 screen without probing QXL. Xvfb, forwarded
 displays and synthetic Qt backends cannot satisfy it. It uses the native GUI
 overlay and production `x11-authority` service.
@@ -142,34 +158,36 @@ built individually from the current inputs. No old-image/new-source PASS is
 allowed. Safe JSON results and a SHA-256 manifest are retained automatically in
 `~/.local/state/electron-cash-docker/v<VERSION>-linux-x11-<UTC-id>/`.
 `--evidence-dir` can select a new external directory. Temporary configuration
-and cookies live in a task-owned home-backed directory to avoid host `/tmp`
+and cookies live in a temporary directory under the home directory to avoid host `/tmp`
 quotas and are removed. Cookies, wallet content and raw application logs are
 not retained. Focused harness checks: `python3 tests/test_linux_x11_harness.py`.
 
 Xorg dummy validates native-X11 protocol/application integration, not GPU,
 DRM, hardware acceleration or a physical monitor.
 
-The `platform-run linux-x11` interactive/SSH-capable runner has a separate
-observation boundary:
+#### Interactive Linux desktop
+
+Use `./scripts/ci.sh platform-run linux-x11` for local or forwarded displays.
 
 Run on native Linux Docker Engine with an authenticated X11 display and
 Xauthority available. Use a real desktop display; Xvfb is automated regression
 coverage, not a real-host display. The runner supports a local display or an
 operator-authenticated SSH-forwarded display. For SSH forwarding, it relays the
-live display through a task-owned Unix socket into the non-root GUI container;
+live display through a temporary Unix socket into the non-root GUI container;
 it does not pass the host's `localhost` display into the container or expose a
 TCP X11 port.
 
 ### macOS / XQuartz
 
-The canonical **unattended real Apple Silicon** command is:
+Run the unattended check on an Apple Silicon Mac.
 
 ```bash
 ./scripts/ci.sh mac-apple-silicon
 ```
 
 One execution validates the macOS/XQuartz desktop and supported Apple Silicon
-runtime boundaries through `platform_runner.py`, production `mac-gui.sh`, and
+runtime boundaries through the [platform runner](../scripts/platform_runner.py),
+the [macOS launcher](../scripts/mac-gui.sh) and
 the production Compose overlays. It requires a real Darwin/arm64 graphical host,
 Docker Desktop, XQuartz and X11 tools (`xdotool` is the small test-only
 interaction prerequisite; `brew install xdotool`). It is an explicit platform
@@ -183,8 +201,8 @@ input must open and dismiss a wallet-process File-menu popup. Ctrl+Q must
 remove the window and exit zero without crash or automatic restart. One
 bounded production Compose relaunch verifies persisted disposable Chipnet
 state, another mapped window, interaction, and a second normal Quit. Existing
-user `.env` is not required: the runner selects `.env.example` with task-owned
-exported runtime settings. Both paths still use the same supported launcher.
+user `.env` is not required: the runner selects `.env.example` with temporary
+environment variables. Both paths still use the same supported launcher.
 
 XQuartz TCP and XTEST preferences are changed only temporarily, with prior
 presence/value and running/access state checked after cleanup. Session-only
@@ -197,9 +215,10 @@ image IDs/platforms, required outcomes, and cleanup/restoration. To reverify:
 `python3 tests/test_mac_apple_silicon.py --verify <evidence-directory>`.
 Focused guards: `python3 tests/test_mac_apple_silicon_harness.py`.
 
-The recorded physical PASS used Apple M4, macOS 26.7.1, Docker Desktop 4.94.0,
-Docker Engine 29.8.2, Docker Compose 5.5.1 and XQuartz 2.8.6. This is one
-observed configuration, not minimum requirements or all-platform certification.
+> [!NOTE]
+> A previous physical check passed on Apple M4, macOS 26.7.1, Docker Desktop 4.94.0,
+> Docker Engine 29.8.2, Docker Compose 5.5.1 and XQuartz 2.8.6. This records one
+> configuration and does not establish minimum requirements.
 
 The interactive `platform-run mac-xquartz` path also uses `mac-gui.sh` from a
 graphical session, starting XQuartz if needed with MIT-MAGIC-COOKIE-1 cookies.
@@ -218,8 +237,9 @@ read-only BCH public path (firmware 2.4.5). It does not claim
 transaction signing. This historical physical check is separate from the
 virtual regression below.
 
-Current-candidate Ledger compatibility is regression-tested automatically using
-Speculos and the real Electron Cash Ledger plugin:
+#### Virtual Ledger check
+
+Run the Electron Cash Ledger plugin against Speculos.
 
 ```bash
 ./scripts/ci.sh ledger-virtual
@@ -234,13 +254,16 @@ digest-pinned amd64 container), and loads official **Bitcoin Cash 2.4.12** from
 `COIN=bitcoin_cash` for **Nano X / API 27** once; the verified ELF SHA-256 is
 `de57955efcd503128aea96f60862b374af992df8569df063294da1be11f71337`.
 Submodule, SDK, tool-image and artifact pins are maintained in
-`tests/test_ledger_virtual.py`. Verified caches live outside the repository at
+[the virtual Ledger test](../tests/test_ledger_virtual.py). Verified caches live outside the repository at
 `~/.cache/ecd-ledger-virtual/`; the command needs Docker Engine/Compose, git,
 Python 3 and network access only for missing pinned artifacts/build sources.
 
-The public **BIP39_ABANDON_11_ABOUT_TEST_ONLY** fixture uses the standard eleven
-`abandon` words plus `about`, empty passphrase and deterministic RNG. Never fund
-or use this fixture outside testing. A test-only read-only mount supplies the
+> [!CAUTION]
+> Never fund or reuse the public `BIP39_ABANDON_11_ABOUT_TEST_ONLY` fixture
+> outside testing. It uses eleven `abandon` words followed by `about`, an empty
+> passphrase and a deterministic random number generator.
+
+A read-only test mount supplies the
 exact `btchip-python 0.1.32` / `hidapi 0.14.0.post4` HW dependencies to the
 ordinary current wallet image. The only plugin injection replaces
 `get_btchip_device` with a Speculos TCP APDU transport. Production plugin/client
@@ -258,13 +281,13 @@ identities, APDU transcript, derivation/reconnect results and cleanup under
 A separate verifier process reopens durable evidence and checks hashes and
 mandatory PASS outcomes. `--evidence-dir` selects a new external directory.
 Focused negative controls: `python3 tests/test_ledger_virtual_harness.py`.
-The task-owned internal Docker network has no published host ports; emulator,
+The isolated Docker network has no published host ports; emulator,
 wallet process and temporary build/config data are removed on exit. Normal ECD
 runtime and the production image do not depend on Speculos.
 
 Virtual regression does not test signing or replace physical-device requirements.
 
-The occasional physical smoke-test command remains available:
+#### Physical Ledger check
 
 Ledger validation is limited to native Linux Docker Engine. Run with a
 supported physical Ledger available to the Linux USB subsystem, unlocked with
@@ -293,13 +316,15 @@ discards the returned public key. USB enumeration alone is not a PASS.
 
 ## Results and cleanup
 
-- `PASS` means that scenario's assertions completed.
-- `FAIL` means the attempted check failed.
-- `NOT RUN` means a required host prerequisite was unavailable; the command
-  still exits nonzero.
+| Result | Meaning |
+| --- | --- |
+| `PASS` | All required assertions and cleanup checks succeeded. |
+| `FAIL` | The attempted check failed. |
+| `NOT RUN` | A host prerequisite was missing. The command still exits with a nonzero status. |
 
-All runners use ownership-scoped cleanup as described above, including on
-failure; failed cleanup/restoration prevents PASS.
+Each runner cleans up only its own resources, including after failure.
+A cleanup or restoration failure prevents a pass. See the [security policy](../SECURITY.md)
+for the separate release security requirements.
 
 ## Physical-validation applicability
 
@@ -315,17 +340,13 @@ checkout cannot pass that verification merely because historical checksums
 match. Preserve original evidence and verifier checks; use a matching original
 checkout for historical verification or generate fresh evidence for new inputs.
 
-- macOS/XQuartz launcher, display, or authorization changes: repeat Mac.
-- Docker Desktop/Engine, Compose, XQuartz, host, firmware, dependency or security
-  boundary changes: rerun the tests for the affected boundary.
-- Linux GUI, SSH X11 relay, or Xauthority changes: repeat Linux X11.
-- Hardware Compose/device permissions/GID, USB transport, Ledger plugin,
-  hidapi or Ledger dependency changes: review the materially affected physical
-  boundary and consider repeating Ledger/Linux. Routine Ledger compatibility
-  validation is `./scripts/ci.sh ledger-virtual`.
-- Tor package-only changes: use Tor/runtime automated validation, including
-  live routing; they do not require rerunning unrelated GUI or Ledger physical
-  checks.
+| Change | Check to repeat |
+| --- | --- |
+| macOS launcher, XQuartz display or authorization | Mac with XQuartz |
+| Linux GUI, SSH X11 relay or Xauthority | Linux X11 using the affected display path |
+| Docker Desktop or Engine, Compose, XQuartz, host, firmware, dependencies or security controls | Each materially affected platform check |
+| Hardware Compose overlay, USB transport, permissions, GID, Ledger plugin, hidapi or Ledger dependencies | Review the affected hardware path and repeat the physical Linux Ledger check where needed. Use `ledger-virtual` for routine compatibility. |
+| Tor packages only | Automated Tor runtime and live routing checks. Unrelated physical GUI and Ledger checks need no rerun. |
 
 ## Limits of retained physical observations
 

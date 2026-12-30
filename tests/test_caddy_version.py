@@ -6,8 +6,8 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '2.11.7'
-DIGEST = '86e39de5fa0bc433a9cd574a00e7751059903401f3389c61f8937fd0ad0180f5'
+VERSION = '2.11.9'
+DIGEST = 'fefbe1f72b7a7e244f348c20eba377bb1e6964f51594229d2f38c49eaa2aa9a4'
 
 
 def selected_model(version=None, digest=None, overlays=(), env_file=None):
@@ -79,10 +79,11 @@ def main():
     actual = run('--entrypoint', 'caddy', image, 'version')
     assert actual.returncode == 0 and actual.stdout.strip() == 'v'+VERSION, actual.stderr
     info = run('--entrypoint', 'caddy', image, 'build-info')
-    assert info.returncode == 0 and 'go1.26.9' in info.stdout, info.stdout + info.stderr
+    assert info.returncode == 0 and 'go1.26.12' in info.stdout, info.stdout + info.stderr
     for module, version in [('github.com/quic-go/quic-go', 'v0.63.0'),
-                            ('go.opentelemetry.io/otel', 'v1.46.0'),
-                            ('golang.org/x/crypto', 'v0.57.0'), ('golang.org/x/net', 'v0.60.0')]:
+                            ('go.opentelemetry.io/otel', 'v1.47.0'),
+                            ('github.com/klauspost/compress', 'v1.20.2'),
+                            ('golang.org/x/crypto', 'v0.62.0'), ('golang.org/x/net', 'v0.65.0')]:
         assert any(module in line and version in line for line in info.stdout.splitlines()), module
     modules = run('--entrypoint', 'caddy', image, 'list-modules')
     assert modules.returncode == 0
@@ -92,7 +93,7 @@ def main():
     assert pins.returncode == 0 and pins.stdout.splitlines() == [VERSION, DIGEST]
     deps = run('--entrypoint', 'cat', image, '/etc/caddy/package-deps')
     assert deps.returncode == 0 and 'github.com/caddyserver/caddy/v2/cmd/caddy' in deps.stdout
-    assert not any(p.startswith('golang.org/x/crypto/openpgp') for p in deps.stdout.splitlines())
+    assert not any(p.startswith(('golang.org/x/crypto/openpgp', 'github.com/go-jose/go-jose/v3')) for p in deps.stdout.splitlines())
     for version in ('', 'latest', '2.11.4', '2.11.6', '2.11.8'):
         rejected = run('-e', 'CADDY_VERSION='+version, '-e', 'CADDY_ARCHIVE_SHA256='+DIGEST,
                        '-v', str(ROOT / 'docker/caddy-entrypoint.sh')+':/etc/caddy/entrypoint.sh:ro',
@@ -162,7 +163,7 @@ echo 'PASS 160 concurrent forward_auth/reverse_proxy requests; denied aliases ne
                       '-v', tmp+':/fixture:ro', '--entrypoint', '/bin/sh', image, '-c', script)
         assert routing.returncode == 0, routing.stdout + routing.stderr
         assert 'PASS 160' in routing.stdout
-    report = {'status': 'PASS', 'version': actual.stdout.strip(), 'go_version': 'go1.26.9',
+    report = {'status': 'PASS', 'version': actual.stdout.strip(), 'go_version': 'go1.26.12',
               'source_sha256': DIGEST, 'build_info': info.stdout, 'modules': modules.stdout,
               'advisory': 'GHSA-6365-7ppr-5r92', 'operational_floor': '2.11.7',
               'old_or_mismatched_images_rejected_before_state_writes': True}
@@ -170,7 +171,7 @@ echo 'PASS 160 concurrent forward_auth/reverse_proxy requests; denied aliases ne
     report['routing_and_header_alias_negative_checks'] = 'PASS'
     report['GO-2026-5932'] = 'NOT_APPLICABLE: affected OpenPGP packages are absent from the actual build dependency graph'
     (Path(os.environ['CI_REPORT_DIR']) / 'caddy-version-proof.json').write_text(json.dumps(report, indent=2)+'\n')
-    print('PASS actual compiled Caddy v2.11.7 / Go 1.26.9, pinned modules, source provenance and prebuilt-image mismatch rejection')
+    print('PASS actual compiled Caddy v2.11.9 / Go 1.26.12, pinned modules, source provenance and prebuilt-image mismatch rejection')
 
 
 if __name__ == '__main__':

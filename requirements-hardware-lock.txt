@@ -1,0 +1,2 @@
+# Reviewed CPython 3.12 wheels for linux/amd64 and linux/arm64.
+hidapi==0.14.0.post4 --hash=sha256:10a01af155c51a8089fe44e627af2fbd323cfbef7bd55a86837d971aef6088b0 --hash=sha256:fedb9c3be6a2376de436d13fcb37a686a9b6bc988585bcc4f5ec61cad925e794
