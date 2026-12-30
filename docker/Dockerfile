@@ -1,4 +1,4 @@
-FROM ubuntu:24.04 AS builder
+FROM ubuntu:26.04 AS builder
 
 ARG EC_VERSION
 ARG EC_COMMIT
@@ -80,7 +80,7 @@ RUN /opt/electroncash-venv/bin/pip install --no-cache-dir \
 RUN /opt/electroncash-venv/bin/python setup.py install \
     --single-version-externally-managed --root=/
 
-FROM ubuntu:24.04 AS plugin-builder
+FROM ubuntu:26.04 AS plugin-builder
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -100,7 +100,7 @@ RUN --mount=type=cache,id=ecd-plugin-sources,target=/var/cache/ecd-plugin-source
     PLUGIN_OUTPUT_DIR=/build-plugins/zips \
     bash /build-plugins/build_plugins.sh
 
-FROM ubuntu:24.04 AS runtime
+FROM ubuntu:26.04 AS runtime
 
 ARG NOVNC_VERSION
 ARG NOVNC_COMMIT
