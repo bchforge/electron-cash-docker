@@ -1,4 +1,4 @@
-"""Apply identifiable safety call sites to the verified, pinned 4.4.6 source."""
+"""Apply identifiable safety call sites to the verified, pinned 4.4.7 source."""
 import hashlib
 import sys
 from pathlib import Path
@@ -15,7 +15,7 @@ patches = {
         ('            tx, input_indices = tx_from_components(all_components, session_hash)',
          '            tx, input_indices = tx_from_components(all_components, session_hash)\n            from cashfusion_policy import enforce_signing\n            enforce_signing(self, tx, input_indices, all_components, mycomponent_idxes)'),
     ]),
-    'plugin.py': ('a595ebc92221e6f5b866df059d2ceb5f6f884325485030943be1320a264b3112', [
+    'plugin.py': ('45fd26ebeeee31d4aaa950208dc1b6f69b0f4c04b55ea23d6c64a40542cf3279', [
         ('        fusion.add_coins_from_wallet(source_wallet, password, coins)',
          '        from .util import FusionError\n        try:\n            fusion.add_coins_from_wallet(source_wallet, password, coins)\n        except FusionError as error:\n            # Native Qt/manual and automatic setup consumers display RuntimeError.\n            raise RuntimeError(str(error)) from error'),
         ('    return eligible, ineligible, int(sum_value), bool(has_unconfirmed), bool(has_coinbase)',

@@ -29,7 +29,7 @@ def inside():
     from test_auth_session import start, request, PASSWORD
     from urllib.parse import urlencode
 
-    assert version.PACKAGE_VERSION == '4.4.6'
+    assert version.PACKAGE_VERSION == '4.4.7'
     assert len(i18n.languages) == 39 and '' in i18n.languages
     assert set(CATALOGS) == {code.lower() for code in i18n.languages if code}
     # Independent raw-data coverage: do not let resolver fallback fake a pass.

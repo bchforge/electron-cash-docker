@@ -236,8 +236,9 @@ class Validation:
         dockerfile = (ROOT / "docker/Dockerfile").read_text()
         block = dockerfile.split('RUN if [ "${HW_SUPPORT}" = 1 ]; then', 1)[1].split("COPY --from=plugin-builder", 1)[0]
         checks["Ledger dependency/install block"] = all(token in block for token in
-            ("libhidapi-libusb0=0.14.0-1build1", "hidapi==0.14.0.post4", BTCHIP_HASH,
-             "sha256sum -c -", "pip install --no-cache-dir --no-deps /tmp/btchip-source"))
+            ("libhidapi-libusb0", "requirements-hardware-lock.txt", BTCHIP_HASH,
+             "sha256sum -c -", "pip install --no-cache-dir --no-deps /tmp/btchip-source")) and \
+            "hidapi==0.14.0.post4 --hash=sha256:" in (ROOT / "requirements-hardware-lock.txt").read_text()
         entrypoint = (ROOT / "docker/entrypoint.sh").read_text()
         checks["HW entrypoint guard and non-root USB group"] = all(token in entrypoint for token in
             ('[ "${HW_SUPPORT:-0}" = 1 ] && [ "${ECD_GUI_OVERLAY:-false}" != true ]',

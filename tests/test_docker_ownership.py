@@ -549,11 +549,42 @@ def _main() -> None:
     print("PASS Docker cleanup selects exact owner-token resources and protects foreign/prefix/dangling identities")
 
 
+def test_builder_identity_before_mutation() -> None:
+    with tempfile.TemporaryDirectory() as temporary:
+        path = Path(temporary) / "builder.json"
+        name = "ecd-fixture"
+        volume = f"buildx_buildkit_{name}0_state"
+        record = {"schema_version": 1, "owner": "electron-cash-docker-v0.4-task", "repository_root": "/repo",
+                  "builder": name, "driver_image": ownership.TASK_BUILDKIT_IMAGE, "state": "ready",
+                  "resources": {"container_id": "expected", "volumes": [volume]}}
+        path.write_text(json.dumps(record)); path.chmod(0o600)
+        env = {"CI_TASK_BUILDER_RECORD": str(path), "ECD_REPOSITORY_ROOT": "/repo",
+               "CI_PRUNE_TASK_BUILDER": name}
+        item = {"Id": "expected", "Image": "sha256:pin", "Config": {"Image": ownership.TASK_BUILDKIT_IMAGE},
+                "State": {"Status": "running"}, "Mounts": [{"Type": "volume", "Name": volume}]}
+        def fake_docker(command, **_kwargs):
+            if command[:2] == ["image", "inspect"]:
+                return SimpleNamespace(returncode=0, stdout="sha256:pin\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout=json.dumps([item]), stderr="")
+        with patch.dict(os.environ, env), patch.object(ownership, "_docker", side_effect=fake_docker):
+            assert ownership._task_builder_record()["builder"] == name
+            for key, value in (("Id", "other"), ("Image", "sha256:other"), ("Mounts", [])):
+                old = item[key]; item[key] = value
+                try:
+                    ownership._task_builder_record()
+                except ownership.OwnershipError:
+                    pass
+                else:
+                    raise AssertionError(f"changed builder {key} accepted")
+                item[key] = old
+
+
 def main() -> None:
     # This unit suite uses fake owners and resource registries. Never append its
     # simulated events to the live acceptance run's durable event ledger.
     with patch.dict(os.environ, {"CI_RESOURCE_EVENT_LOG": ""}, clear=False):
         _main()
+        test_builder_identity_before_mutation()
 
 
 if __name__ == "__main__":

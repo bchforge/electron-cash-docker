@@ -18,8 +18,8 @@ from test_support import (docker_ownership as ownership, register_resource, remo
 
 
 ROOT = Path(__file__).resolve().parents[1]
-IMAGE = os.environ.get("ELECTRON_CASH_IMAGE", "electron-cash:4.4.6")
-VERSION = os.environ.get("EC_VERSION", "4.4.6")
+IMAGE = os.environ.get("ELECTRON_CASH_IMAGE", "electron-cash:4.4.7")
+VERSION = os.environ.get("EC_VERSION", "4.4.7")
 PASSWORD = "synthetic-backup-secret"
 CONFIG_SECRET = "synthetic-config-secret"
 

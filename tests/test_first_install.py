@@ -243,7 +243,7 @@ def main() -> None:
             # using the canonical owned builder and identical public defaults.
             # The gate separately rebuilds every candidate with --no-cache.
             build_started = True
-            built = run([*compose, "build"], env=environment, timeout=1800)
+            built = run([*compose, "build", "--pull", "--no-cache"], env=environment, timeout=1800)
             if built.returncode != 0:
                 output = (built.stdout + built.stderr).replace(password, "[REDACTED]")[-8000:]
                 infrastructure = default_builder_infrastructure_category(output)

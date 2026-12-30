@@ -1,25 +1,33 @@
-# Plugin Supply Chain
+# Plugin supply chain
 
-Electron Cash Docker v0.2 bundles one external plugin: Flipstarter Helper
-v1.5.0. It is a reference plugin for the verified distribution mechanism, not an
-open-ended plugin registry or marketplace.
+Electron Cash Docker bundles one external plugin. The [plugin manifest](../plugins.json)
+defines exactly which archive and packaged ZIP the build accepts.
 
-## Build Boundary
+| Setting | Value |
+| --- | --- |
+| Plugin | [Flipstarter Helper](https://gitlab.com/flipstarter/flipstarter-electron-cash) |
+| Release archive | [`v1.5.0`](https://gitlab.com/flipstarter/flipstarter-electron-cash/-/archive/v1.5.0/flipstarter-electron-cash-v1.5.0.tar.gz) |
+| Plugin metadata version | `1.5` |
+| Availability | Enabled in the Qt GUI only |
+| SHA-256 fields | `archive_sha256` for the source archive and `sha256` for the ZIP |
 
-[`plugins.json`](../plugins.json) records the repository source, exact archive
-URL and release version, archive SHA-256, deterministic ZIP SHA-256, and
-activation state. The Docker plugin-builder stage:
+## Build verification
 
-1. Fetches the exact HTTPS archive from the manifest.
-2. Verifies the archive digest before extraction.
-3. Checks the archive layout and plugin metadata identity.
-4. Creates a deterministic ZIP with fixed timestamps and sorted entries.
-5. Verifies the ZIP digest before the artifact enters the runtime image.
+The [Docker build](../docker/Dockerfile) runs the [plugin builder](../docker/plugins/build_plugins.sh)
+before copying the plugin into the runtime image.
 
-Missing, malformed, or mismatched hashes fail the build. There is no fallback to
-latest, an alternate URL, or a cached artifact with a different digest.
+1. Look for `<archive_sha256>.tar.gz` in the BuildKit cache. If absent, download the exact HTTPS archive from the manifest.
+2. Verify the archive hash before extraction, including on cache hits.
+3. Check the directory layout and plugin metadata against the manifest.
+4. Create a deterministic ZIP with fixed timestamps and sorted entries.
+5. Verify the ZIP hash before copying it into the image.
 
-## Runtime Boundary
+> [!IMPORTANT]
+> A missing or malformed hash, a digest mismatch or an invalid cache entry
+> (including a symbolic link) stops the build. The builder never switches to
+> a different release or download URL.
+
+## Runtime verification
 
 The entrypoint verifies the image ZIP again before installing it in the
 network-specific Electron Cash `external_plugins` directory. A mismatched
@@ -27,39 +35,41 @@ existing volume copy is removed before the verified artifact is atomically
 installed. The runtime never downloads plugins. Electron Cash then discovers the
 ZIP through its normal external-plugin loader and validates the plugin manifest.
 
-The Flipstarter plugin declares Qt compatibility and is enabled by the trusted
-manifest in GUI mode. It is not a headless command or protocol implementation.
-The plugin does not change Electron Cash's wallet encryption or signing rules.
+Flipstarter Helper provides no headless commands or protocol implementation.
+It leaves Electron Cash's wallet encryption and signing rules unchanged.
 
-## Maintainer Update Procedure
+## Updating the plugin
 
-The current v0.2 authority is the Flipstarter Helper project at
-`https://gitlab.com/flipstarter/flipstarter-electron-cash`, using the reviewed
-`v1.5.0` release archive. Updating the plugin requires all of the following,
-in order:
+Review the [upstream releases](https://gitlab.com/flipstarter/flipstarter-electron-cash/-/tags)
+and run the following steps from the repository root in order.
 
 1. Identify and review the intended upstream Flipstarter release/tag.
-2. Update the manifest's project source, artifact URL, and release version.
+2. Update `source`, `artifact` and `archive_root` in the manifest. Set `version` to the version declared by the plugin.
 3. Download or otherwise obtain that exact upstream archive.
 4. Independently calculate and review the archive SHA-256.
 5. Update `archive_sha256` with that reviewed digest.
-6. Run the deterministic plugin packaging process with the production builder
-   using a temporary output directory and `--generate-hashes`, for example
-   `temporary=$(mktemp -d); PLUGIN_OUTPUT_DIR="$temporary" bash docker/plugins/build_plugins.sh --generate-hashes`.
-7. Calculate and review the resulting deterministic ZIP SHA-256 from that
-   temporary output.
-8. Update `sha256` with that reviewed digest.
-9. Run positive verification with the production builder again, without
-   `--generate-hashes`, using `PLUGIN_OUTPUT_DIR="$temporary"`.
-10. Run the deliberate wrong-hash negative verification in
-    `tests/test_plugin_distribution.py`.
-11. Run Electron Cash external-plugin discovery/load validation with
-    `tests/test_flipstarter_plugin.py`.
-12. Review the complete source and configuration diff before accepting the
-    update.
+6. Generate the ZIP in a temporary directory with the production builder.
 
-Remove the temporary output directory after the review; do not make an ignored
-repository-local ZIP a prerequisite for verification.
+   ```bash
+   temporary=$(mktemp -d) &&
+     PLUGIN_OUTPUT_DIR="$temporary" bash docker/plugins/build_plugins.sh --generate-hashes
+   ```
 
-SHA-256 verification proves the identity and integrity of the downloaded and
-packaged artifacts. It does not prove that the plugin code is vulnerability-free.
+7. Independently calculate and review the SHA-256 of the resulting ZIP.
+8. Update `sha256` with the reviewed digest.
+9. In the same shell, rerun the production builder with verification enabled.
+
+   ```bash
+   PLUGIN_OUTPUT_DIR="${temporary:?Create the temporary directory first}" bash docker/plugins/build_plugins.sh
+   ```
+
+10. Run the [wrong-hash test](../tests/test_plugin_distribution.py) and confirm that the builder rejects the artifact.
+11. Run the [Electron Cash plugin discovery and loading test](../tests/test_flipstarter_plugin.py).
+12. Review the complete source and configuration diff before accepting the update.
+
+Remove the temporary output directory after review. Verification must work
+without a prebuilt ZIP in the repository.
+
+> [!NOTE]
+> SHA-256 checks establish whether the artifacts match the reviewed files.
+> They cannot tell you whether the plugin code contains vulnerabilities.

@@ -19,7 +19,7 @@
     {"id":"ubuntu_notices","url":"https://ubuntu.com/security/notices/rss.xml","kind":"rss"},
     {"id":"alpine_secdb","url":"https://secdb.alpinelinux.org/v3.23/main.json","kind":"text"},
     {"id":"alpine_secdb_next","url":"https://secdb.alpinelinux.org/v3.24/main.json","kind":"text"},
-    {"id":"flipstarter_releases","url":"https://gitlab.com/flipstarter/flipstarter-electron-cash/-/raw/master/RELEASE-NOTES.md","kind":"text"},
+    {"id":"flipstarter_releases","url":"https://gitlab.com/api/v4/projects/16601778/repository/files/RELEASE-NOTES.md/raw?ref=master","kind":"text"},
     {"id":"ledger_upstream","url":"https://raw.githubusercontent.com/LedgerHQ/btchip-python/master/README.md","kind":"text"}
   ],
   "components": {

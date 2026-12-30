@@ -15,7 +15,7 @@ from test_support import unique_resource
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CADDY_IMAGE = os.environ.get("CADDY_IMAGE", "electron-cash-docker-caddy:1.0")
 FAIL2BAN_IMAGE = os.environ.get("FAIL2BAN_IMAGE", "electron-cash-docker-fail2ban:1.0")
-CLIENT_IMAGE = os.environ.get("ELECTRON_CASH_IMAGE", "electron-cash:4.4.6")
+CLIENT_IMAGE = os.environ.get("ELECTRON_CASH_IMAGE", "electron-cash:4.4.7")
 
 
 def run(command: list[str], *, timeout: int = 30) -> subprocess.CompletedProcess[str]:

@@ -1003,6 +1003,21 @@ def _task_builder_record() -> dict[str, Any]:
             record.get("builder") != os.environ.get("CI_PRUNE_TASK_BUILDER") or
             record.get("driver_image") != TASK_BUILDKIT_IMAGE or record.get("state") != "ready"):
         raise OwnershipError("Buildx prune target does not match the task-owned builder record")
+    container = _docker(["inspect", f"buildx_buildkit_{record['builder']}0"])
+    pinned = _docker(["image", "inspect", "--format", "{{.Id}}", TASK_BUILDKIT_IMAGE])
+    if container.returncode or pinned.returncode:
+        raise OwnershipError("unable to inspect task BuildKit identity")
+    items = json.loads(container.stdout)
+    if not isinstance(items, list) or len(items) != 1:
+        raise OwnershipError("invalid task BuildKit inspection")
+    item = items[0]
+    resources = record.get("resources") or {}
+    volumes = sorted(x.get("Name") for x in item.get("Mounts", []) if x.get("Type") == "volume" and x.get("Name"))
+    if (not resources.get("container_id") or item.get("Id") != resources["container_id"] or
+            item.get("Image") != pinned.stdout.strip() or item.get("Config", {}).get("Image") != TASK_BUILDKIT_IMAGE or
+            item.get("State", {}).get("Status") != "running" or
+            volumes != resources.get("volumes") or volumes != [f"buildx_buildkit_{record['builder']}0_state"]):
+        raise OwnershipError("task BuildKit container, image or volume identity changed")
     return record
 
 
@@ -1051,6 +1066,10 @@ def _compose_build_targets(args: list[str], action: str, claims: list[dict[str, 
 
 
 def _run_compose_build(args: list[str], action: str, claims: list[dict[str, Any]], owner: str) -> int:
+    if os.environ.get("CI_TASK_BUILDER_RECORD"):
+        record = _task_builder_record()
+        if os.environ.get("BUILDX_BUILDER") != record.get("builder"):
+            raise OwnershipError("Compose build is not bound to the task-owned builder")
     target_summary, images = _compose_build_targets(args, action, claims, owner)
     result_code = _run_build_with_disk_guard(args)
     observed = []

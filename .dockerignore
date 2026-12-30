@@ -6,6 +6,8 @@
 !docker/**
 !plugins.json
 !requirements.txt
+!requirements-runtime-lock.txt
+!requirements-hardware-lock.txt
 !VERSION
 
 # Do not send generated files or nested environment files in the Docker tree.

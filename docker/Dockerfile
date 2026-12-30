@@ -1,4 +1,4 @@
-FROM ubuntu:24.04@sha256:4fbb8e6a8395de5a7550b33509421a2bafbc0aab6c06ba2cef9ebffbc7092d90 AS builder
+FROM ubuntu:24.04 AS builder
 
 ARG EC_VERSION
 ARG EC_COMMIT
@@ -8,26 +8,27 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates=20260601~24.04.1 \
-    curl=8.5.0-2ubuntu10.15 \
-    git=1:2.43.0-1ubuntu7.3 \
-    build-essential=12.10ubuntu1 \
-    cmake=3.28.3-1build7 \
-    automake=1:1.16.5-1.3ubuntu1 \
-    autoconf=2.71-3 \
-    libtool=2.4.7-7build1 \
-    pkg-config=1.8.1-2build1 \
-    python3=3.12.3-0ubuntu2.1 \
-    python3-pip=24.0+dfsg-1ubuntu1.3 \
-    python3-setuptools=68.1.2-2ubuntu1.2 \
-    python3-venv=3.12.3-0ubuntu2.1 \
-    python3-pyqt5=5.15.10+dfsg-1build6 \
-    python3-pyqt5.sip=12.13.0-1build3 \
-    python3-pyqt5.qtsvg=5.15.10+dfsg-1build6 \
-    python3-dnspython=2.6.1-1ubuntu1 \
-    python3-qrcode=7.4.2-4 \
-    python3-socks=1.7.1+dfsg-1 \
+RUN apt-get update --error-on=any && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    git \
+    build-essential \
+    cmake \
+    automake \
+    autoconf \
+    libtool \
+    pkg-config \
+    python3 \
+    python3-pip \
+    python3-setuptools \
+    python3-venv \
+    python3-wheel \
+    python3-pyqt5 \
+    python3-pyqt5.sip \
+    python3-pyqt5.qtsvg \
+    python3-dnspython \
+    python3-qrcode \
+    python3-socks \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /tmp/electron-cash
@@ -64,35 +65,42 @@ RUN curl -fsSL -o /tmp/electron-cash.tar.gz \
     rm /tmp/electron-cash.tar.gz
 
 RUN python3 -m venv --system-site-packages /opt/electroncash-venv
+RUN curl -fsSL -o /tmp/pip-26.3.1-py3-none-any.whl https://files.pythonhosted.org/packages/py3/p/pip/pip-26.3.1-py3-none-any.whl && \
+    echo '5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb  /tmp/pip-26.3.1-py3-none-any.whl' | sha256sum -c - && \
+    /opt/electroncash-venv/bin/pip install --no-cache-dir --no-deps /tmp/pip-26.3.1-py3-none-any.whl && rm /tmp/pip-26.3.1-py3-none-any.whl
 
 COPY requirements.txt /tmp/requirements.txt
+COPY requirements-runtime-lock.txt /tmp/requirements-runtime-lock.txt
+RUN python3 -c 'from pathlib import Path; direct={x.strip() for x in Path("/tmp/requirements.txt").read_text().splitlines() if x.strip() and not x.startswith("#")}; locked={x.split()[0] for x in Path("/tmp/requirements-runtime-lock.txt").read_text().splitlines() if x.strip() and not x.startswith("#")}; assert direct <= locked, "runtime lock does not cover direct requirements"'
 
 RUN /opt/electroncash-venv/bin/pip install --no-cache-dir \
-    --requirement /tmp/requirements.txt && \
+    --no-deps --no-build-isolation --require-hashes --requirement /tmp/requirements-runtime-lock.txt && \
     /opt/electroncash-venv/bin/pip check
 
 RUN /opt/electroncash-venv/bin/python setup.py install \
     --single-version-externally-managed --root=/
 
-FROM ubuntu:24.04@sha256:4fbb8e6a8395de5a7550b33509421a2bafbc0aab6c06ba2cef9ebffbc7092d90 AS plugin-builder
+FROM ubuntu:24.04 AS plugin-builder
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates=20260601~24.04.1 \
-    curl=8.5.0-2ubuntu10.15 \
-    python3=3.12.3-0ubuntu2.1 \
-    tar=1.35+dfsg-3ubuntu0.4 \
+RUN apt-get update --error-on=any && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    python3 \
+    tar \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /build-plugins
 COPY plugins.json /build-plugins/plugins.json
 COPY docker/plugins/build_plugins.sh /build-plugins/build_plugins.sh
-RUN PLUGIN_MANIFEST=/build-plugins/plugins.json \
+RUN --mount=type=cache,id=ecd-plugin-sources,target=/var/cache/ecd-plugin-sources,sharing=locked \
+    PLUGIN_DOWNLOAD_CACHE=/var/cache/ecd-plugin-sources \
+    PLUGIN_MANIFEST=/build-plugins/plugins.json \
     PLUGIN_OUTPUT_DIR=/build-plugins/zips \
     bash /build-plugins/build_plugins.sh
 
-FROM ubuntu:24.04@sha256:4fbb8e6a8395de5a7550b33509421a2bafbc0aab6c06ba2cef9ebffbc7092d90 AS runtime
+FROM ubuntu:24.04 AS runtime
 
 ARG NOVNC_VERSION
 ARG NOVNC_COMMIT
@@ -103,32 +111,32 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates=20260601~24.04.1 \
-    curl=8.5.0-2ubuntu10.15 \
-    dbus-x11=1.14.10-4ubuntu4.1 \
-    fonts-dejavu-core=2.37-8 \
-    fonts-freefont-ttf=20211204+svn4273-2 \
-    fontconfig=2.15.0-1.1ubuntu2 \
-    openbox=3.6.1-12build5 \
-    passwd=1:4.13+dfsg1-4ubuntu3.2 \
-    python3=3.12.3-0ubuntu2.1 \
-    python3-pip=24.0+dfsg-1ubuntu1.3 \
-    python3-pyqt5=5.15.10+dfsg-1build6 \
-    python3-pyqt5.sip=12.13.0-1build3 \
-    python3-pyqt5.qtsvg=5.15.10+dfsg-1build6 \
-    python3-dnspython=2.6.1-1ubuntu1 \
-    python3-xdg=0.28-2 \
-    python3-qrcode=7.4.2-4 \
-    python3-socks=1.7.1+dfsg-1 \
-    gnupg2=2.4.4-2ubuntu17.6 \
-    gzip=1.12-1ubuntu3.2 \
-    tar=1.35+dfsg-3ubuntu0.4 \
-    websockify=0.10.0+dfsg1-5build2 \
-    x11-utils=7.7+6build2 \
-    x11vnc=0.9.16-10 \
-    xauth=1:1.1.2-1build1 \
-    xvfb=2:21.1.12-1ubuntu1.8 \
+RUN apt-get update --error-on=any && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    dbus-x11 \
+    fonts-dejavu-core \
+    fonts-freefont-ttf \
+    fontconfig \
+    openbox \
+    passwd \
+    python3 \
+    python3-setuptools \
+    python3-pyqt5 \
+    python3-pyqt5.sip \
+    python3-pyqt5.qtsvg \
+    python3-dnspython \
+    python3-xdg \
+    python3-qrcode \
+    python3-socks \
+    gnupg2 \
+    gzip \
+    tar \
+    websockify \
+    x11-utils \
+    x11vnc \
+    xauth \
+    xvfb \
     && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSL -o "/tmp/novnc-${NOVNC_VERSION}.tar.gz" \
@@ -142,14 +150,15 @@ RUN curl -fsSL -o "/tmp/novnc-${NOVNC_VERSION}.tar.gz" \
 RUN python3 -c 'from pathlib import Path; path=Path("/opt/noVNC/vnc.html"); text=path.read_text(encoding="utf-8"); title="<title>noVNC</title>"; branded="<title>Electron Cash Docker</title>"; favicon="<link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">"; assert text.count(title) == 1, "expected exactly one unbranded noVNC title"; text=text.replace(title, branded, 1); head_start=text.find("<head>"); head_end=text.find("</head>", head_start); assert head_start >= 0 and head_end > head_start, "vnc.html head is missing"; assert text.count(favicon) <= 1, "duplicate Electron Cash Docker favicon links"; text=text if favicon in text else text[:head_end] + "  " + favicon + "\n" + text[head_end:]; path.write_text(text, encoding="utf-8"); head_start=text.find("<head>"); head_end=text.find("</head>", head_start); favicon_index=text.find(favicon); assert text.count(branded) == 1, "expected exactly one branded noVNC title"; assert text.count(favicon) == 1 and head_start < favicon_index < head_end, "expected exactly one favicon link inside head"'
 
 COPY --from=builder /opt/electroncash-venv /opt/electroncash-venv
+COPY requirements-hardware-lock.txt /tmp/requirements-hardware-lock.txt
 
 # Ledger's pinned upstream plugin imports hid and btchip. Keep these libraries
 # out of the ordinary image; the overlay opts in to this separate build path.
 RUN if [ "${HW_SUPPORT}" = 1 ]; then \
-        apt-get update && apt-get install -y --no-install-recommends \
-            libhidapi-libusb0=0.14.0-1build1 \
+        apt-get update --error-on=any && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
+            libhidapi-libusb0 \
             && rm -rf /var/lib/apt/lists/* && \
-        /opt/electroncash-venv/bin/pip install --no-cache-dir hidapi==0.14.0.post4 && \
+        /opt/electroncash-venv/bin/pip install --no-cache-dir --no-deps --require-hashes -r /tmp/requirements-hardware-lock.txt && \
         curl -fsSL -o /tmp/btchip-python.tar.gz \
             https://files.pythonhosted.org/packages/30/fd/16394adaff5736840aeda77163d5f6f593091d687a1807ff02dedcfc7bca/btchip-python-0.1.32.tar.gz && \
         echo '34f5e0c161c08f65dc0d070ba2ff4c315ed21c4b7e0faa32a46862d0dc1b8f55  /tmp/btchip-python.tar.gz' | sha256sum -c - && \

@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.0.1
+
+- Updated Electron Cash to [4.4.7](https://github.com/Electron-Cash/Electron-Cash/releases/tag/4.4.7) with network and Ledger compatibility improvements.
+- Improved build reliability with Ubuntu 24.04 LTS, signed package repositories and selective version pinning.
+- Updated Tor to `0.4.9.18` and Caddy to `2.11.9` (built with Go `1.26.12`).
+- Updated `requests` to `2.34.2` and `certifi` to `2026.11.20`, superseding [#12](https://github.com/bchforge/electron-cash-docker/pull/12) and [#14](https://github.com/bchforge/electron-cash-docker/pull/14).
+- Updated `ecdsa` to `0.19.2` ([#13](https://github.com/bchforge/electron-cash-docker/pull/13)), `protobuf` to `6.33.6` and `pip` to `26.3.1`.
+- Changed temporary web sessions to expire after 30 minutes of inactivity or 24 hours in total.
+- Added support for both `major.minor` and `major.minor.patch` versions at startup and web login.
+- Added weekly dependency checks and configured fast checks and Bandit for pull requests.
+- Improved clean installation and recovery tests.
+- Expanded the README and user guide to eight languages.
+- Updated installation, upgrade and security guidance, including how to report vulnerabilities on GitHub.
+
 ## v1.0
 
 - Strengthened security and reliability with tighter container permissions,

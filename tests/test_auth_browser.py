@@ -106,7 +106,7 @@ def run_browser_acceptance(base_url: str, *, ignore_https_errors: bool = False) 
         unauthenticated = page.goto(f"{base_url}/vnc.html", wait_until="domcontentloaded")
         assert unauthenticated is not None and unauthenticated.status == 401
         assert "www-authenticate" not in {key.lower() for key in unauthenticated.headers}
-        page.goto(f"{base_url}/", wait_until="domcontentloaded")
+        page.wait_for_url(f"{base_url}/", wait_until="domcontentloaded")
 
         page.locator('input[name="password"]').fill("wrong-password")
         page.locator("button[type=submit]").click()
@@ -122,6 +122,18 @@ def run_browser_acceptance(base_url: str, *, ignore_https_errors: bool = False) 
         page.wait_for_timeout(500)
         rfb = page.evaluate(RFB_PROBE)
         assert rfb["framebufferUpdate"] and rfb["width"] > 0 and rfb["height"] > 0
+        # Synthetic DOM events and passive probes must not renew the session.
+        activity = []
+        page.on("request", lambda request: activity.append(request) if request.url.endswith('/auth/activity') else None)
+        page.wait_for_function("window.ecdGuiRecoveryState === 'connected'")
+        screen = page.locator('#noVNC_container canvas')
+        screen.wait_for(state='visible')
+        screen.evaluate("element => element.dispatchEvent(new PointerEvent('pointermove', {bubbles:true}))")
+        page.wait_for_timeout(1200)
+        assert not activity
+        with page.expect_response(lambda response: response.url.endswith('/auth/activity') and response.request.method == 'POST') as renewal:
+            screen.click()
+        assert renewal.value.status == 204
         assert not dialogs, dialogs
 
         page.reload(wait_until="domcontentloaded")

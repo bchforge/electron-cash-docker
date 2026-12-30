@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import urllib.request
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
@@ -18,6 +19,45 @@ import docker_ownership
 
 
 class SecurityGateTests(unittest.TestCase):
+    def test_gitlab_token_is_scoped_and_not_redirected_or_recorded(self):
+        token = 'synthetic-token-for-test'
+        source = {'id': 'flipstarter_releases', 'kind': 'text', 'url':
+                  'https://gitlab.com/api/v4/projects/16601778/repository/files/RELEASE-NOTES.md/raw?ref=master'}
+        captured = []
+        class Response:
+            url = source['url']
+            headers = {}
+            def __enter__(self): return self
+            def __exit__(self, *_args): return False
+            def read(self, _limit): return b'official release notes'
+        def fake_open(request, **_kwargs):
+            captured.append(request)
+            return Response()
+        with tempfile.TemporaryDirectory() as temporary, patch.dict('os.environ', {'GITLAB_TOKEN': token}), \
+             patch.object(urllib.request, 'urlopen', side_effect=fake_open):
+            receipt = security.fetch_source(source, Path(temporary))
+            self.assertEqual(receipt['status'], 'FETCHED')
+            self.assertNotIn(token, json.dumps(receipt))
+            self.assertNotIn(token, (Path(temporary) / 'flipstarter_releases.json').read_text())
+            request = captured.pop()
+            self.assertEqual(request.unredirected_hdrs.get('Private-token'), token)
+            redirected = urllib.request.HTTPRedirectHandler().redirect_request(
+                request, None, 302, 'Found', {}, 'https://gitlab.com/other')
+            self.assertFalse(any(key.lower() == 'private-token' for key in redirected.headers))
+            security.fetch_source({'id':'other','kind':'text','url':'https://api.github.com/repos/example/example'}, Path(temporary))
+            self.assertFalse(captured.pop().unredirected_hdrs)
+            security.fetch_source(dict(source, id='other'), Path(temporary))
+            self.assertFalse(captured.pop().unredirected_hdrs)
+        with tempfile.TemporaryDirectory() as temporary, patch.dict('os.environ', {}, clear=True), \
+             patch.object(urllib.request, 'urlopen', side_effect=fake_open):
+            security.fetch_source(source, Path(temporary))
+            self.assertFalse(captured.pop().unredirected_hdrs)
+        with tempfile.TemporaryDirectory() as temporary, patch.dict('os.environ', {'GITLAB_TOKEN': token}), \
+             patch.object(urllib.request, 'urlopen', side_effect=ValueError('failed ' + token)):
+            receipt = security.fetch_source(source, Path(temporary))
+            self.assertEqual(receipt['status'], 'BLOCKED')
+            self.assertNotIn(token, json.dumps(receipt))
+
     def test_immutable_inventory_probe_requires_completed_owned_image_claim(self):
         image_id = 'sha256:'+'a'*64
         claim = {'kind':'image', 'name':'candidate:unique', 'owner_token':'owner',
@@ -179,7 +219,8 @@ class SecurityGateTests(unittest.TestCase):
                 [('image:test',[{'Severity':'UNKNOWN','VulnerabilityID':'fixture'}])],[],path,{'report_dir':str(path)})
 
     def test_unlinked_openpgp_requires_real_scoped_nonempty_package_proof(self):
-        exceptions=ci.load_vulnerability_exceptions(today=dt.date(2026,10,9))
+        # Historical test fixture only; no active exception is granted by this test.
+        exceptions=[{'vulnerability_id': 'GO-2026-5932', 'package_name': 'golang.org/x/crypto', 'installed_version': 'v0.57.0', 'severity': 'UNKNOWN', 'expected_fixed_version': None, 'scopes': ['image:caddy'], 'reviewed_on': '2026-10-09', 'review_by': '2026-10-16', 'status': 'active', 'owner': 'Electron Cash Docker repository maintainer', 'advisory_url': 'https://vuln.go.dev/ID/GO-2026-5932.json', 'applicability': 'not-linked', 'absent_go_package_prefix': 'golang.org/x/crypto/openpgp', 'proof_report': 'caddy-package-deps.txt', 'rationale': 'The official advisory affects the deprecated OpenPGP packages, not every x/crypto package. This candidate may proceed only when the actual Caddy build graph excludes all affected OpenPGP packages; the Docker build, image proof and runtime acceptance enforce that absence. No-fixed-version/UNKNOWN is not otherwise ignored.', 'mitigation_reference': 'tests/test_caddy_version.py'}]
         finding={'Severity':'UNKNOWN','VulnerabilityID':'GO-2026-5932','PkgName':'golang.org/x/crypto',
                  'InstalledVersion':'v0.57.0','FixedVersion':''}
         with tempfile.TemporaryDirectory() as t:

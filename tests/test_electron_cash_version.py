@@ -14,10 +14,10 @@ from test_support import electron_cash_image
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = ROOT / ".env.example"
-EXPECTED_VERSION = "4.4.6"
-EXPECTED_COMMIT = "9d500949b38dd181a986382eb0c2f6061b829fec"
+EXPECTED_VERSION = "4.4.7"
+EXPECTED_COMMIT = "0b63915a14ca06e6a5b4efc48f87d3528a75e7e6"
 EXPECTED_ARCHIVE_SHA256 = (
-    "fc21dbae10055dee5e4f11a936691576059b40b85107b701221a54c744abd7b7"
+    "2f22773b7f35ad906d42c51cde09445fb49baa25b653e258207cf1cbb8406af5"
 )
 PYTHON = "/opt/electroncash-venv/bin/python"
 sys.path.insert(0, str(ROOT / "docker"))
@@ -101,8 +101,8 @@ def test_runtime_package(image: str) -> None:
                 "from importlib.metadata import version; "
                 "package = version('Electron-Cash'); "
                 "print(PACKAGE_VERSION); print(package); "
-                "assert PACKAGE_VERSION == '4.4.6'; "
-                "assert package == '4.4.6'"
+                "assert PACKAGE_VERSION == '4.4.7'; "
+                "assert package == '4.4.7'"
             ),
         ]
     )

@@ -107,7 +107,7 @@ def _parse_int(
     if not minimum <= value <= maximum:
         raise CashFusionConfigurationError(
             f"{name} must be between {minimum} and {maximum} "
-            f"for Electron Cash 4.4.6 (got {value})"
+            f"for Electron Cash 4.4.7 (got {value})"
         )
     return value
 

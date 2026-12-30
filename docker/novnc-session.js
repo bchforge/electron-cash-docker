@@ -11,6 +11,22 @@
     const NativeWebSocket = window.WebSocket;
     const protectedPage = '/vnc.html?autoconnect=true&reconnect=true&reconnect_delay=3000';
     const ui = () => import('/app/ui.js').then(module => module.default);
+    // Only browser-generated input on the remote desktop extends a temporary session.
+    let lastActivity = 0;
+    const activeSockets = new Set();
+    function recordActivity(event) {
+        if (!event.isTrusted || destroyed || terminal || navigating || !activeSockets.size || document.visibilityState !== 'visible') return;
+        const screen = document.getElementById('noVNC_container');
+        const keyboard = document.getElementById('noVNC_keyboardinput');
+        if (!screen || !(screen.contains(event.target) || event.target === keyboard)) return;
+        const now = Date.now();
+        if (now - lastActivity < 10000) return;
+        lastActivity = now;
+        fetch('/auth/activity', {method: 'POST', credentials: 'same-origin', cache: 'no-store'}).catch(() => {});
+    }
+    for (const type of ['pointerdown', 'pointermove', 'wheel', 'keydown']) {
+        document.addEventListener(type, recordActivity, {capture: true, passive: true});
+    }
     let endedNotice = 'Electron Cash GUI session ended. Start Docker Compose again; this tab will recover automatically.';
 
     async function stopRfb() {
@@ -42,6 +58,8 @@
         construct(target, args, newTarget) {
             const socket = Reflect.construct(target, args, newTarget);
             if (new URL(socket.url, location.href).pathname === '/websockify') {
+                socket.addEventListener('open', () => activeSockets.add(socket));
+                socket.addEventListener('close', () => activeSockets.delete(socket), {once: true});
                 socket.addEventListener('close', event => {
                     if (event.code === 1000 && event.reason === 'ecd-gui-session-ended') endSession();
                 }, {once: true});

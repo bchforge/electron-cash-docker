@@ -22,7 +22,7 @@ from test_support import (docker_ownership as ownership, electron_cash_image, re
 
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = electron_cash_image()
-VERSION = os.environ.get("EC_VERSION", "4.4.6")
+VERSION = os.environ.get("EC_VERSION", "4.4.7")
 PASSWORD = "synthetic-acceptance-password"
 
 

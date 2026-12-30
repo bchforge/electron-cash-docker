@@ -5,8 +5,8 @@ set -eu
 fail() { echo "[!] $*" >&2; exit 1; }
 
 # A local image tag never selects or authenticates its compiled Caddy version.
-CADDY_VERSION=${CADDY_VERSION-2.11.7}
-CADDY_ARCHIVE_SHA256=${CADDY_ARCHIVE_SHA256-86e39de5fa0bc433a9cd574a00e7751059903401f3389c61f8937fd0ad0180f5}
+CADDY_VERSION=${CADDY_VERSION-2.11.9}
+CADDY_ARCHIVE_SHA256=${CADDY_ARCHIVE_SHA256-fefbe1f72b7a7e244f348c20eba377bb1e6964f51594229d2f38c49eaa2aa9a4}
 sh /usr/local/bin/caddy-version-check "${CADDY_VERSION}" "${CADDY_ARCHIVE_SHA256}" || fail "invalid Caddy source selection"
 [ "$(cat /etc/caddy/source-version)" = "${CADDY_VERSION}" ] && \
 [ "$(cat /etc/caddy/source.sha256)" = "${CADDY_ARCHIVE_SHA256}" ] && \
@@ -105,7 +105,7 @@ rm -f "${ADMIN_SOCKET}"
         '                header_up X-Forwarded-Proto {scheme}' \
         '            }' \
         '        }' \
-        '        @auth_endpoint path /auth/login /auth/logout /auth/gui-session' \
+        '        @auth_endpoint path /auth/login /auth/logout /auth/gui-session /auth/activity' \
         '        handle @auth_endpoint {' \
         "            reverse_proxy ${AUTH_UPSTREAM} {" \
         '                header_up Host {host}' \

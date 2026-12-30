@@ -151,9 +151,16 @@ else:
 
 
 def main() -> None:
-    test_native_private_operations_are_observed()
-    test_missing_backend_fails_closed_before_application_initialization()
-    test_unusable_backend_and_schnorr_capability_fail_closed()
+    global IMAGE
+    images = [IMAGE]
+    if os.environ.get("CI_CANDIDATE_IMAGES") == "1":
+        hardware = os.environ.get("ECD_HW_IMAGE")
+        assert hardware, "hardware candidate image is required"
+        images.append(hardware)
+    for IMAGE in images:
+        test_native_private_operations_are_observed()
+        test_missing_backend_fails_closed_before_application_initialization()
+        test_unusable_backend_and_schnorr_capability_fail_closed()
     print("PASS CVE-2024-23342 native dispatch and fail-closed fallback regression")
 
 

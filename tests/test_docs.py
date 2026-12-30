@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Check bilingual executable examples, required config and local file links."""
+"""Check translated documentation, executable examples and local file links."""
 import re
+import hashlib
 import subprocess
 import json
 import os
@@ -11,6 +12,36 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 def main():
+    suffixes=('', '-ES', '-ZH-CN', '-DE', '-FR', '-JA', '-PT-BR', '-ZH-TW')
+    families=('README', 'docs/USER-GUIDE')
+    documents=[]
+    for family in families:
+        paths=[ROOT / f'{family}{suffix}.md' for suffix in suffixes]
+        texts=[path.read_text(encoding='utf-8') for path in paths]
+        digest=hashlib.sha256(paths[0].read_bytes()).hexdigest()
+        for path, text in zip(paths[1:], texts[1:]):
+            marker=re.search(r'<!-- English source SHA-256: ([0-9a-f]{64}) -->', text)
+            assert marker and marker.group(1)==digest, f'{path}: stale English source hash'
+        selector_labels=None
+        for index, (path, text) in enumerate(zip(paths, texts)):
+            assert re.findall(r'^(#{1,6})\s+',text,re.M)==re.findall(r'^(#{1,6})\s+',texts[0],re.M), f'{path}: heading structure differs'
+            assert re.findall(r'^>\s*\[!(\w+)\]',text,re.M)==re.findall(r'^>\s*\[!(\w+)\]',texts[0],re.M), f'{path}: alerts differ'
+            for language in ('bash','powershell'):
+                pattern=r'```'+language+r'\n(.*?)```'
+                assert re.findall(pattern,text,re.S)==re.findall(pattern,texts[0],re.S), f'{path}: {language} examples differ'
+            if family == 'README':
+                selectors=re.findall(r'<p\s+align="center"><sub>(.*?)</sub></p>',text,re.S)
+                assert len(selectors)==1, f'{path}: expected one language selector'
+                selector=selectors[0]
+                assert len(re.findall(r'<strong>.*?</strong>',selector,re.S))==1, f'{path}: expected current language in strong'
+                links=re.findall(r'<a\s+href="([^"]+)">.*?</a>',selector,re.S)
+                expected=[other.name for n,other in enumerate(paths) if n!=index]
+                assert links==expected, f'{path}: language selector links differ'
+                entries=re.findall(r'<(?:strong|a\s+href="[^"]+")>(.*?)</(?:strong|a)>',selector,re.S)
+                assert len(entries)==len(paths), f'{path}: language selector entries differ'
+                if selector_labels is None: selector_labels=entries
+                assert entries==selector_labels and re.search(r'<strong>'+re.escape(entries[index])+r'</strong>',selector), f'{path}: incorrect current language'
+        documents.extend(paths)
     security=(ROOT/'SECURITY.md').read_text()
     assert not (ROOT/'docs/release-security.md').exists(), 'retired release document recreated'
     assert not re.search(r'^#{1,6}\s+.*Caddy',security,re.M), 'retired Caddy section recreated'
@@ -30,18 +61,18 @@ def main():
         assert token in en and token in es, token
     language_contracts=(
         (en, ('starts in English by default', 'new configuration',
-              'any locale supported', 'All 38 official EC 4.4.6 locale codes are supported',
+              'any locale supported', 'All 38 official EC 4.4.7 locale codes are supported',
               'an empty value (`EC_LANGUAGE=`) selects System',
               'keep their saved Settings choice', 'changes survive restarts',
               'the ECD login reflects them on reload without restarting the container',
-              'documentation is provided only in EN/ES')),
+              'the README and user guide are available in eight languages')),
         (es, ('se inicia en inglés por defecto', 'configuración nueva',
-              'cualquier código de idioma admitido', 'Se admiten los 38 códigos oficiales de EC 4.4.6',
+              'cualquier código de idioma admitido', 'Se admiten los 38 códigos oficiales de EC 4.4.7',
               'un valor vacío (`EC_LANGUAGE=`) selecciona Sistema',
               'existentes conservan el idioma guardado',
               'Preferencias de Electron Cash: se conserva tras reiniciar',
               'el login ECD lo refleja al recargar, sin reiniciar el contenedor',
-              'la documentación sigue solo en EN/ES')),
+              'el README y la guía de usuario están disponibles en ocho idiomas')),
     )
     for text, phrases in language_contracts:
         normalized=' '.join(text.replace('**','').split())
@@ -54,7 +85,7 @@ def main():
         assert result.returncode==0,result.stderr
         for path in re.findall(r'(?:docker-compose[^\s:]*\.yml|scripts/[\w.-]+)',block):
             assert (ROOT/path).is_file(), path
-    documents=[ROOT/'README.md',ROOT/'SECURITY.md',*sorted((ROOT/'docs').glob('*.md'))]
+    documents=list(dict.fromkeys([*documents,ROOT/'SECURITY.md',*sorted((ROOT/'docs').glob('*.md'))]))
     for document in documents:
         for target in re.findall(r'\[[^\]]*\]\(([^)]+)\)',document.read_text()):
             if re.match(r'https?://|mailto:',target): continue
@@ -117,7 +148,7 @@ def main():
             assert int(service['pids_limit'])>0 and int(service['mem_limit'])>0 and float(service['cpus'])>0,name
             assert service['logging']['options']=={'max-size':'10m','max-file':'3'},name
             assert not service.get('devices') or (name=='electron-cash' and 'hw' in overlays),name
-    print('PASS bilingual examples/default contract, bash syntax, command files and local links')
+    print('PASS documentation examples/default contract, bash syntax, command files and local links')
 
 
 if __name__=='__main__': main()

@@ -1,0 +1,5 @@
+# Direct dependencies for the optional local demo recorder.
+playwright==1.66.1
+Pillow==13.0.0
+rapidocr-onnxruntime==1.4.4
+imageio-ffmpeg==0.8.2
