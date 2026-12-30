@@ -2,7 +2,7 @@ ARG CADDY_VERSION=2.11.9
 ARG CADDY_ARCHIVE_SHA256=fefbe1f72b7a7e244f348c20eba377bb1e6964f51594229d2f38c49eaa2aa9a4
 
 # Go 1.26.12 / official archives are pinned by architecture.
-FROM ubuntu:24.04 AS builder
+FROM ubuntu:26.04 AS builder
 
 ARG CADDY_VERSION
 ARG CADDY_ARCHIVE_SHA256
@@ -56,7 +56,7 @@ RUN --network=host mkdir -p /out && \
     printf '%s\n' "${CADDY_VERSION}" > /out/source-version && \
     printf '%s\n' "${CADDY_ARCHIVE_SHA256}" > /out/source.sha256
 
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 ARG CADDY_VERSION
 ARG CADDY_ARCHIVE_SHA256
 LABEL org.opencontainers.image.version="${CADDY_VERSION}" \
